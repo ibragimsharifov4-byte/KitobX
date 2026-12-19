@@ -1,0 +1,105 @@
+.console {
+  --card: #fff;
+  --edge: #e1e4ee;
+  --sub: #666b80;
+  --accent: #673cce;
+  --soft: #f2eeff;
+  display:grid;
+  grid-template-columns: 224px minmax(0,1fr);
+  min-height:100dvh;
+}
+.dark .console { --card:#23243a; --edge:#373950; --sub:#b3b5cc; --accent:#c1acff; --soft:#343054 }
+.console aside { position:sticky; top:0; height:100dvh; padding:32px 16px; background:#eae8fc; color:#423961; display:flex; flex-direction:column; gap:44px }
+.dark .console aside { background:#201c38; color:#d7d4e8 }
+.console .wordmark { display:flex; gap:8px; align-items:center; font-size:24px; font-weight:800; color:var(--ink); padding-left:12px; letter-spacing:-1px }
+.console .wordmark svg { width:30px; height:30px; color:var(--purple) }
+.console .wordmark small { font-size:10px; letter-spacing:1.2px; color:var(--purple); border:1px solid #9986cf; border-radius:6px; padding:3px 6px; margin:0 }
+.console nav { display:grid; gap:6px }
+.console nav button, .back-site { display:flex; align-items:center; gap:12px; padding:13px 14px; border-radius:12px; font-size:15px; white-space:nowrap }
+.console nav button:hover, .back-site:hover { background:#ded9fa; color:#382762 }
+.dark .console aside :is(nav button,.back-site):hover { background:#383251; color:white }
+.console nav button[aria-current] { background:#d8caff; color:#282044 }
+.console nav em { font-style:normal; margin-left:auto; font-size:12px; background:#ffa888; color:#301e28; padding:1px 8px; border-radius:12px }
+.console .back-site { margin-top:auto }
+.console main { width:min(1210px,100%); padding:32px clamp(16px,3vw,48px) 56px; margin:0 auto; min-width:0 }
+.console header, .panel-head, .console .admin-line, .chart-label, .console .new-name { display:flex; gap:14px; align-items:center }
+.console header { margin-bottom:26px }
+.console header > button { display:flex; align-items:center; justify-content:center; height:38px; min-width:38px; background:var(--card); border:1px solid var(--edge); border-radius:12px; padding:0 10px; font-size:14px }
+.console header button[aria-pressed] { font-size:21px }
+.console h1 { font-size:clamp(26px,3vw,36px); margin:0 auto 0 0 }
+.console h2 { font-size:21px; letter-spacing:-.6px; margin:0 }
+.console h3 { margin-top:26px; font-size:18px }
+.console small { display:block; color:var(--sub); font-size:13px; margin-top:4px }
+.console button:not(:disabled):hover { filter:brightness(.92) }
+.console .avatar { flex:none; background:#d8caff; color:#412283; width:38px; height:38px; border-radius:50%; display:grid; place-items:center; font-weight:700; font-size:14px }
+.metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px }
+.metrics > div, .console .panel { border:1px solid var(--edge); background:var(--card); border-radius:20px; padding:22px; box-shadow:0 3px 10px #1c184403 }
+.metrics > div { font-weight:600; font-size:15px; padding:18px }
+.metrics span { display:inline-grid; place-items:center; margin-right:9px; width:34px; height:34px; border-radius:11px; color:#603abd; background:#ece6ff; vertical-align:middle }
+.metrics > div:nth-child(2) span { background:#d9eefc; color:#23628e }
+.metrics > div:nth-child(3) span { background:#cdf4e8; color:#176348 }
+.metrics > div:nth-child(4) span { background:#ffe6da; color:#ab472c }
+.metrics strong { display:block; font-size:36px; line-height:1; margin-top:18px; letter-spacing:-1px }
+.console .panel { margin-top:20px; overflow-wrap:anywhere }
+.panel-head { justify-content:space-between; flex-wrap:wrap; margin-bottom:14px }
+.console .switcher { display:inline-flex; flex-wrap:wrap; gap:3px; background:var(--paper); padding:4px; border-radius:12px }
+.console .switcher button { padding:7px 11px; border-radius:9px; font-size:14px }
+.console .switcher button[aria-pressed=true] { background:var(--card); color:var(--accent); box-shadow:0 1px 5px #19163519 }
+.chart-label { font-size:14px; color:var(--sub); flex-wrap:wrap; gap:6px }
+.chart-label b { font-size:24px; color:var(--ink) }
+.chart-label strong { margin-left:auto; background:var(--soft); padding:5px 10px; color:var(--accent); border-radius:10px }
+.plot { position:relative; height:172px; display:flex; gap:clamp(2px,.55vw,9px); margin:20px 2px 35px 30px; border-bottom:1px solid var(--edge); background:linear-gradient(var(--edge) 1px,transparent 1px) 0 0/100% 25% }
+.plot > span { position:absolute; right:101%; font-size:12px; color:var(--sub); top:-8px }
+.plot > span + span { top:auto; bottom:-8px }
+.plot button { display:flex; flex:1; align-items:flex-end; height:100%; position:relative; min-width:0 }
+.plot i { width:100%; border-radius:6px 6px 1px 1px; background:linear-gradient(#9873ff,#6740ca) }
+.plot .missing { background:repeating-linear-gradient(135deg,var(--paper),var(--paper) 5px,var(--edge) 5px,var(--edge) 6px) }
+.plot button:hover i, .plot button:focus-visible i { outline:1px solid var(--accent) }
+.plot small { white-space:nowrap; width:max-content; position:absolute; top:100%; left:50%; transform:translateX(-50%); font-size:12px }
+.console .admin-line { padding:14px 0; border-bottom:1px solid var(--edge); text-align:left; width:100%; font-size:15px; flex-wrap:wrap; overflow-wrap:anywhere }
+.console .admin-line:last-child { border:0 }
+.console button.admin-line:hover { background:var(--soft) }
+.console .grow, .console .admin-line b { flex:1; min-width:85px }
+.console .admin-line img { width:34px; height:49px; border-radius:3px; object-fit:cover }
+.console .admin-line a { font-weight:600 }
+.console .admin-line button, .panel-head > button { color:var(--accent); font-size:14px }
+.console .tag { border-radius:18px; padding:5px 10px; font-size:12px; background:#d8f6eb; color:#135d48; font-weight:600 }
+.console .neutral { background:var(--soft); color:var(--accent) }
+.console .blocked, .console .danger { color:#a32236; background:#ffe6eb }
+.console .danger, .console .solid { padding:10px 14px; border-radius:12px; font-size:14px }
+.console .solid { background:#6840c9; color:white!important }
+.console button:disabled { opacity:.55; cursor:default }
+.console [role=status], .console [role=alert] { background:var(--soft); padding:13px; margin:12px 0; border-radius:12px }
+.console dialog { background:var(--card); color:var(--ink) }
+.console dialog h2 { padding-right:24px }
+.console dialog p { margin:14px 0 }
+.console .warning-form { display:grid; gap:12px; margin:18px 0 }
+.console textarea { display:block; width:100%; background:var(--paper); color:inherit; resize:vertical; min-height:100px; margin-top:8px; border:1px solid var(--edge); border-radius:13px; padding:12px; font:inherit }
+.console .new-name { margin:20px 0; flex-wrap:wrap }
+.console .new-name input { flex:1; min-width:145px }
+@media(max-width:1160px) {
+  .metrics { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
+@media(max-width:840px) {
+  .console { display:block }
+  .console aside { position:static; height:auto; gap:10px; padding:14px }
+  .console nav { display:flex; overflow:auto }
+  .console .back-site { position:absolute; top:10px; right:12px }
+  .console nav button { padding:9px 11px; font-size:14px }
+  .console main { padding-top:20px }
+  body:has(.console) { padding-bottom:0 }
+}
+@media(max-width:560px) {
+  .console .panel, .metrics > div { border-radius:15px; padding:14px 12px }
+  .metrics { gap:9px }
+  .metrics span { display:grid; margin-bottom:8px }
+  .metrics strong { font-size:29px; margin-top:10px }
+  .console header { flex-wrap:wrap; gap:6px; margin-bottom:16px }
+  .console header .avatar { display:none }
+  .console h1 { font-size:24px }
+  .console .admin-line { gap:9px }
+  .console .admin-line .avatar { display:none }
+  .chart-label strong { margin:0 }
+  .plot { height:130px; margin-left:22px }
+  .console .switcher button { font-size:13px; padding:6px 7px }
+}

@@ -1,0 +1,86 @@
+dialog.wide {
+  --surface: white; --wash: #f6f5f2; --edge: #e8e5ed; --accent: #6846a5;
+  width: min(1060px,95vw); max-height: 94dvh; padding: 28px 52px 28px 28px;
+  font: 400 15px/1.5 'Inter Variable',sans-serif; background: var(--surface);
+  overscroll-behavior: contain;
+}
+.dark dialog.wide { --surface: #26263c; --wash: #1d1e30; --edge: #48475d; --accent: #cbb6ff }
+dialog.wide > .modal-close { top: 4px; right: 4px; width: 44px; height: 44px; background: var(--surface); font-size: 26px }
+.ad-page { grid-template-columns: minmax(0,1fr) minmax(310px,36%); grid-template-rows: min-content 1fr; gap: 0 28px; margin: 0 }
+.ad-page svg { width: 18px; height: 18px; flex: none; stroke-width: 1.8 }
+.ad-page button:disabled { opacity: .5; cursor: default }
+.ad-page button:active:not(:disabled) { opacity: .72 }
+.gallery { position: relative; background: var(--wash); border-radius: 18px }
+.gallery .zoom { display: block; height: clamp(300px,47dvh,450px); padding: 20px; touch-action: pan-y pinch-zoom }
+.gallery .zoom img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(2px 5px 6px #221c3026) }
+.gallery .zoom svg, .photo-count { position: absolute; bottom: 12px; background: var(--surface); border-radius: 24px }
+.gallery .zoom svg { right: 12px; width: 36px; height: 36px; padding: 10px }
+.photo-count { left: 12px; padding: 5px 11px; font-size: 12px; font-weight: 600; pointer-events: none }
+.gallery :is(.next,.previous), .ad-cost button {
+  width: 44px; height: 44px; border-radius: 50%; background: var(--surface);
+  display: grid; place-items: center; border: 1px solid var(--edge); flex: none;
+}
+.gallery :is(.next,.previous) { position: absolute; top: calc(50% - 22px) }
+.previous { left: 10px }
+.next { right: 10px }
+.ad-main .thumbs { margin: 14px 0; justify-content: center }
+.ad-main .thumbs img { display: block; object-fit: contain; padding: 3px; background: var(--wash) }
+.ad-main h2 { margin: 18px 0 0; font-size: 30px; line-height: 1.2; letter-spacing: -.035em }
+.ad-main .detail-author { margin: 5px 0; font-size: 16px }
+.ad-meta, .ad-report { font-size: 13px; color: var(--muted); gap: 2px 14px }
+.ad-meta > *, .ad-report, .trade { display: inline-flex; align-items: center; gap: 6px; min-height: 32px }
+.ad-meta button, .ad-report { min-height: 44px; justify-content: center; min-width: 44px }
+.ad-meta button:first-of-type { margin-left: auto }
+.ad-meta svg, .ad-report svg, .trade svg { width: 16px; height: 16px }
+.ad-page button[aria-pressed=true] svg { fill: currentColor }
+.ad-page button[aria-pressed=true], .ad-page button:not(.button):hover, dialog.wide > button:hover { color: var(--accent) }
+.ad-page .ad-side { grid-column: 2; grid-row: 1 / 3; gap: 10px; padding: 22px; border: 1px solid var(--edge); border-radius: 20px; background: var(--surface); box-shadow: 0 6px 20px #33254508 }
+@media(min-height: 710px) {
+  .ad-side:not(:has(details[open],form)) { position: sticky; top: 0 }
+}
+.ad-cost { display: flex; align-items: start; justify-content: space-between; gap: 8px }
+.ad-price { font-size: 31px; letter-spacing: -.04em; line-height: 1.3 }
+.trade { display: flex; min-height: 22px; color: var(--accent); font-size: 14px }
+.ad-status { justify-self: start; padding: 4px 10px; background: var(--wash); border-radius: 16px; font-size: 12px; font-weight: 600 }
+.ad-status[data-active=true] { background: #e6f6ed; color: #186445 }
+.ad-side .reader { border-block: 1px solid var(--edge); border-radius: 0; background: transparent; padding: 14px 0; margin: 6px 0 }
+.ad-side .person { flex-wrap: nowrap }
+.ad-side .person img, .ad-side .person:not(:has(img))::before { width: 44px; height: 44px; flex: none }
+.ad-side .person:not(:has(img))::before { content: ''; border-radius: 50%; background: radial-gradient(circle at 50% 37%,#9584bd 18%,transparent 19%), radial-gradient(circle at 50% 99%,#9584bd 34%,#ece7fa 35%) }
+.ad-side .reader p:empty, .ad-side .badges:empty { display: none }
+.ad-side .badges { font-size: 12px; gap: 4px }
+.ad-side .reader summary { cursor: pointer; color: var(--accent); padding: 6px 0; font-size: 13px }
+.ad-side .reader details { margin-top: 4px }
+.ad-side .reader:has(p:empty + .badges:empty) { display: grid; grid-template-columns: 44px minmax(0,1fr); column-gap: 10px }
+.ad-side .reader:has(p:empty + .badges:empty) .person { display: contents }
+.ad-side .reader .person img, .ad-side .reader .person::before { grid-row: 1 / 3; align-self: center }
+.ad-side .reader:has(p:empty + .badges:empty) details { margin: 0 }
+.ad-side .reader:has(p:empty + .badges:empty) summary { padding: 3px 0 }
+.ad-page .button { min-height: 48px; width: 100%; padding: 10px; border-radius: 12px; line-height: 1.35 }
+.ad-page .button-primary { background: #6846a5; color: white }
+.ad-page .button-outline { color: var(--accent); border-color: var(--accent) }
+.ad-page .button-whatsapp { color: #176342; background: #eaf7ef }
+.ad-page .button:hover { transform: none; filter: brightness(.94) }
+.ad-page .button-outline:hover { background: var(--wash) }
+.ad-description .detail-facts { margin: 12px 0 20px; background: var(--wash); padding: 16px; font-size: 13px; justify-content: space-between }
+.ad-description h3 { margin: 0 0 8px; font-size: 18px }
+.ad-description p { line-height: 1.65; white-space: pre-line; max-width: 68ch }
+.mobile-contact { display: none }
+@media(max-width: 860px) {
+  dialog.wide { width: 100%; height: 100dvh; max-width: none; max-height: none; border-radius: 0; padding: 16px 16px 0; scroll-padding-bottom: 88px }
+  dialog.wide > .modal-close { top: 24px; right: 24px }
+  .ad-page { display: block; max-width: 580px; margin: auto; padding-bottom: 20px }
+  .ad-page:has(.mobile-contact) { padding-bottom: 0 }
+  .gallery .zoom { height: clamp(245px,37dvh,360px); padding: 16px 0 }
+  .ad-main h2 { font-size: 24px; margin-top: 16px }
+  .ad-meta { gap: 0 5px; font-size: 12px }
+  .ad-meta > * { gap: 4px }
+  .ad-meta button span { display: none }
+  .ad-page .ad-side { position: static; padding: 14px 0 0; border: 0; border-top: 1px solid var(--edge); border-radius: 0; box-shadow: none }
+  .ad-price { font-size: 28px }
+  .ad-side .reader { margin: 2px 0; padding: 12px 0 }
+  .ad-side > .button-primary { display: none }
+  .mobile-contact { display: block; position: sticky; bottom: 0; padding: 12px 0 max(12px,env(safe-area-inset-bottom)); background: var(--surface); margin-top: 18px; border-top: 1px solid var(--edge) }
+}
+
+.exchange-sent { padding: 12px; background: var(--wash); color: var(--accent); font-size: 14px; text-align: center; border-radius: 12px }

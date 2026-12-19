@@ -1,0 +1,60 @@
+dialog.full:has(.account) {
+  --panel: #f5f2fc; --accent: #6846a5; --field: white;
+  width: min(860px,95vw); max-height: 94dvh; padding: 28px 32px;
+  font: 400 15px/1.5 'Inter Variable', sans-serif; overscroll-behavior: contain;
+}
+.dark dialog.full:has(.account) { --panel: #34304c; --accent: #d3beff; --field: #202035 }
+dialog:has(.account) > .modal-close { width: 44px; height: 44px; background: transparent; font-size: 26px }
+.account h2 { margin: 0 42px 20px 0; font-size: 26px; letter-spacing: -.04em }
+.account svg { width: 17px; height: 17px; flex: none }
+.account-header { margin-bottom: 22px; display: flex; align-items: center; gap: 18px; background: var(--panel); border-radius: 20px; padding: 20px }
+.account-avatar { flex: none; width: 84px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: #e1d5fa; color: #563a8a; font-size: 32px; font-weight: 700; border: 3px solid var(--field); overflow: hidden }
+.account-avatar img { width: 100%; height: 100%; min-height: 0; min-width: 0; object-fit: cover }
+.account-identity { flex: 1; min-width: 0 }
+.account-identity strong { font-size: 21px; letter-spacing: -.025em }
+.account .reader { background: none; padding: 0; margin: 0; font-size: 13px }
+.account .reader summary { cursor: pointer; color: var(--accent); padding: 6px 0; font-weight: 600 }
+.account .reader summary svg { vertical-align: -3px; margin-right: 5px; fill: #f8c655; stroke: #9b650a }
+.account .badges:not(:empty) { margin: 5px 0; font-size: 11px }
+.photo-actions { display: flex; flex-wrap: wrap; gap: 4px 10px; width: fit-content; max-width: 310px; justify-content: flex-end; text-align: right }
+.account .photo-actions button, .account-save {
+  display: inline-flex; justify-content: center; align-items: center; gap: 7px;
+  min-height: 44px; border-radius: 12px; padding: 0 10px; font-size: 13px;
+  transition: color .18s, background .18s;
+}
+.photo-actions button:first-child { color: var(--accent); background: var(--field) }
+.photo-actions button:nth-child(2) { color: var(--muted) }
+.photo-actions button:hover { color: var(--purple) }
+.photo-actions small { width: 100%; color: var(--muted); font-size: 12px; margin: 0 }
+.account-form { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px 20px }
+.account-form h3, .account-bio, .account-save { grid-column: 1 / -1 }
+.account-form h3 { margin: 0; font-size: 18px; letter-spacing: -.02em }
+.account-form label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; min-width: 0 }
+.account-form :is(input,select,textarea) {
+  width: 100%; min-width: 0; padding: 12px 14px; background: var(--field); color: inherit;
+  border: 1px solid var(--line); border-radius: 12px; font: 400 15px/1.45 'Inter Variable',sans-serif;
+}
+.account-form :is(input,select) { height: 48px }
+.account-form textarea { resize: vertical; min-height: 88px }
+.account-form :is(input,select,textarea):focus { outline: 3px solid #936fd626; border-color: var(--accent) }
+.account [role=alert] { color: #bd3652; font-size: 13px }
+.dark .account [role=alert] { color: #ffa5b7 }
+.account-form input[aria-invalid=true] { border-color: #bd3652 }
+.account .account-save { justify-self: end; min-height: 48px; min-width: 174px; padding: 0 22px; font-size: 15px; color: white; background: #6846a5 }
+.account-save:hover { background: #54368d }
+.account button:disabled { opacity: .65; cursor: default }
+.account-save:disabled svg { animation: account-spin 1s linear infinite }
+@keyframes account-spin { to { transform: rotate(360deg) } }
+@media(max-width: 700px) {
+  dialog.full:has(.account) { width: 100%; max-width: none; height: 100dvh; max-height: none; border-radius: 0; padding: 18px 16px max(18px,env(safe-area-inset-bottom)) }
+  .account h2 { font-size: 22px; margin-bottom: 14px }
+  .account-header { flex-wrap: wrap; gap: 8px 12px; padding: 14px }
+  .account-avatar { width: 64px; font-size: 25px }
+  .account-identity strong { font-size: 18px }
+  .account .reader { font-size: 12px }
+  .photo-actions { width: 100%; max-width: none; gap: 6px; justify-content: flex-start; text-align: left }
+  .account .photo-actions button { padding: 0 7px; font-size: 12px }
+  .account-form { grid-template-columns: minmax(0,1fr); gap: 12px }
+  .account-form :is(input,select,textarea) { font-size: 16px }
+  .account .account-save { width: 100% }
+}

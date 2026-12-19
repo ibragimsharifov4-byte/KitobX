@@ -1,0 +1,96 @@
+using Microsoft.AspNetCore.DataProtection;
+using System.Net;
+using System.Net.Mail;
+using System.Threading.Channels;
+using Domain.Entities;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Caching.Memory;
+
+namespace WebApi.Services;
+
+public sealed class PasswordMail(IServiceScopeFactory scopes, IConfiguration config, IHostEnvironment env,
+    IDataProtectionProvider protection, IMemoryCache cache, ILogger<PasswordMail> logger) : BackgroundService
+{
+    private readonly IDataProtector protector = protection.CreateProtector("KitobX.LocalSmtp.v1");
+    private string PasswordFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KitobX", "mail.protected");
+
+    public void ConfigureLocalPassword()
+    {
+        Console.WriteLine("KitobX · Введи пароль приложения Gmail из 16 букв и нажми Enter. Ввод скрыт. Esc — отмена.");
+        var value = new System.Text.StringBuilder();
+        while (true)
+        {
+            var key = Console.ReadKey(true);
+            if (key.Key == ConsoleKey.Escape) return;
+            if (key.Key == ConsoleKey.Enter) break;
+            if (key.Key == ConsoleKey.Backspace && value.Length > 0) value.Length--;
+            if (char.IsAsciiLetter(key.KeyChar)) value.Append(key.KeyChar);
+        }
+        if (value.Length != 16)
+        {
+            Console.WriteLine("Нужно 16 букв. Настройки не изменены.");
+            return;
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(PasswordFile)!);
+        File.WriteAllText(PasswordFile, protector.Protect(value.ToString()));
+        Console.WriteLine("Пароль приложения сохранён для KitobX.");
+    }
+
+    private bool LocalPassword => OperatingSystem.IsWindows() && config["Smtp:Host"] == "smtp.gmail.com" && File.Exists(PasswordFile);
+
+    private readonly Channel<string> queue = Channel.CreateBounded<string>(100);
+    private bool TestMode => env.IsDevelopment() && !string.IsNullOrWhiteSpace(config["Smtp:Pickup"]);
+    public bool Ready => Uri.TryCreate(config["ClientUrl"], UriKind.Absolute, out var url) &&
+        (url.Scheme == "https" || (url.IsLoopback && url.Scheme == "http")) &&
+        (TestMode || (!string.IsNullOrWhiteSpace(config["Smtp:Host"]) &&
+            (string.IsNullOrWhiteSpace(config["Smtp:User"]) || LocalPassword || !string.IsNullOrWhiteSpace(config["Smtp:Password"])) &&
+            MailAddress.TryCreate(config["Smtp:From"], out _)));
+
+    public bool Enqueue(string email) => queue.Writer.TryWrite(email.Trim());
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await foreach (var email in queue.Reader.ReadAllAsync(stoppingToken))
+        {
+            try
+            {
+                using var scope = scopes.CreateScope();
+                var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+                var user = await users.FindByEmailAsync(email);
+                if (user?.Email == null || !await users.HasPasswordAsync(user)) continue;
+                var key = "reset:" + user.Id;
+                if (cache.TryGetValue(key, out _)) continue;
+                var code = await users.GeneratePasswordResetTokenAsync(user);
+                var link = config["ClientUrl"]!.TrimEnd('/') + "/#reset=" + Uri.EscapeDataString(user.Id)
+                    + "&code=" + Uri.EscapeDataString(code);
+                using var mail = new MailMessage(TestMode ? "test@localhost.invalid" : config["Smtp:From"]!, user.Email)
+                {
+                    Subject = "KitobX · Восстановление пароля",
+                    Body = $"Чтобы установить новый пароль, открой ссылку в течение 30 минут.\n\n{link}\n\nЕсли ты не запрашивал смену пароля, просто проигнорируй это письмо."
+                };
+                using var smtp = new SmtpClient();
+                if (TestMode)
+                {
+                    smtp.DeliveryMethod = SmtpDeliveryMethod.SpecifiedPickupDirectory;
+                    smtp.PickupDirectoryLocation = Path.GetFullPath(config["Smtp:Pickup"]!);
+                }
+                else
+                {
+                    smtp.Host = config["Smtp:Host"]!;
+                    smtp.Port = config.GetValue("Smtp:Port", 587);
+                    smtp.EnableSsl = true;
+                    if (!string.IsNullOrWhiteSpace(config["Smtp:User"]))
+                        smtp.Credentials = new NetworkCredential(config["Smtp:User"], LocalPassword ? protector.Unprotect(File.ReadAllText(PasswordFile)) : config["Smtp:Password"]);
+                }
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                timeout.CancelAfter(TimeSpan.FromSeconds(20));
+                await smtp.SendMailAsync(mail, timeout.Token);
+                cache.Set(key, true, TimeSpan.FromMinutes(1));
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogError("Password reset delivery failed ({Type})", ex.GetType().Name);
+            }
+        }
+    }
+}
