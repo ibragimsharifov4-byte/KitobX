@@ -1,0 +1,45 @@
+dialog.screen[open] {
+  --content: 600px;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  padding: 36px max(5vw, (100% - var(--content)) / 2);
+  overscroll-behavior: contain;
+}
+dialog.screen.full { --content: 940px }
+dialog.screen.wide { --content: 1140px }
+dialog.screen[open] > .modal-close {
+  position: fixed;
+  top: 12px;
+  right: 14px;
+  width: 44px;
+  height: 44px;
+  background: var(--paper);
+  font-size: 26px;
+}
+dialog.screen[open]:has(> .chat) {
+  --content: 1240px;
+  display: flex;
+  flex-direction: column;
+  padding-block: 20px max(18px, env(safe-area-inset-bottom));
+  padding-inline: max(24px, (100% - var(--content)) / 2);
+}
+.screen:has(> .chat) > h2 { margin: 0 52px 0 0; font-size: 24px }
+.screen > .deals { flex: none; max-height: 32dvh; overflow: auto }
+.screen > .chat { flex: 1; height: auto; min-height: 100px; overscroll-behavior: contain }
+.screen > .chat-send { margin-top: 12px; flex: none }
+.screen > .chat-send .attach { min-width: 44px; line-height: 44px; text-align: center }
+@media(max-width: 860px) {
+  dialog.screen[open], dialog.screen[open]:has(> .chat) {
+    padding: 18px 16px max(14px, env(safe-area-inset-bottom));
+  }
+  dialog.screen.wide[open] { padding-bottom: 0 }
+  dialog.screen[open] > .modal-close { top: 10px; right: 10px }
+  .screen > h2, .screen .modal-heading { margin-right: 44px }
+  .screen > .chat-send .button { padding-inline: 12px; font-size: 14px }
+  .screen > .chat-send input { padding-inline: 10px }
+}

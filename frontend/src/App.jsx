@@ -48,7 +48,7 @@ function Modal({ onClose, full, wide, children }) {
     dialog.addEventListener('cancel', closeOnEscape)
     return () => dialog.removeEventListener('cancel', closeOnEscape)
   }, [])
-  return <dialog ref={ref} className={full ? (wide ? 'full wide' : 'full') : ''} onClick={e => { if (e.target === ref.current) onClose() }}>
+  return <dialog ref={ref} className={wide ? 'screen full wide' : full ? 'screen full' : 'screen'}>
     <button className="modal-close" type="button" onClick={onClose} aria-label={t("Закрыть")}>×</button>
     {children}
   </dialog>
@@ -237,6 +237,7 @@ export default function App() {
         id = await api('conversations', { title: ad.title })
         await api('conversationparticipants', { conversationId: id, userId: ad.userId })
       }
+      refresh()
       setModal({ kind: 'chat', id, title: ad.title })
     } catch (e) { toast(e.message) }
   }
@@ -357,7 +358,7 @@ export default function App() {
     { ...shared, note: bookById.get(shared.bookId)?.description, title: bookById.get(shared.bookId)?.title || t("Книга №") + shared.bookId } : null
 
   if (adminPage && token && !modal) {
-    if (me?.admin) return <Admin ads={listings} books={books} categories={categories} name={me.name}
+    if (me?.admin) return <Admin ads={listings} books={books} categories={categories} me={me}
       logout={logout} error={adError || apiError}
       reload={() => Promise.all([loadAds(), loadBooks(), loadImages(), api('categories').then(setCategories)])}/>
     return <main className="notice"><h2>{accountError || (me ? 'Доступ только для администраторов' : 'Проверяем доступ…')}</h2>
@@ -528,7 +529,7 @@ export default function App() {
     </nav>
     {selectedAd && <Modal full wide onClose={close}><AdView key={selectedAd.id} ad={selectedAd} favorite={me?.favorites.find(f => f.bookListingId === selectedAd.id)} refresh={reload} photos={images.filter(i => i.bookListingId === selectedAd.id).map(i => i.url)} photo={photoOf(selectedAd) || bookById.get(selectedAd.bookId)?.coverUrl} priceText={priceText} conditions={conditions} listingTypes={listingTypes} token={token} onLogin={() => setModal('login')} onChat={openChat} onChanged={deleted => { loadAds(); if (deleted) close() }} /></Modal>}
     {modal === 'chats' && <Modal full onClose={close}><ChatList refresh={refresh} chats={activity?.error ? false : activity?.chats} onOpen={c => setModal({ kind: 'chat', id: c.id, title: c.title })} /></Modal>}
-    {modal?.kind === 'chat' && <Modal full onClose={close}><Chat info={activity?.chats?.find(c => c.id === modal.id)} ads={listings} reload={() => Promise.all([loadAds(),reload(),refresh()])} id={modal.id} title={modal.title} /></Modal>}
+    {modal?.kind === 'chat' && <Modal full onClose={close}><Chat onBack={() => { refresh(); setModal('chats') }} info={activity?.chats?.find(c => c.id === modal.id)} ads={listings} reload={() => Promise.all([loadAds(),reload(),refresh()])} id={modal.id} title={modal.title} /></Modal>}
     </div>
   </div>
 }

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { api } from './api.js'
+import { api, session } from './api.js'
 import { statuses } from './Community.jsx'
 import './admin.css'
 
@@ -51,6 +51,13 @@ function Traffic({ data }) {
   </section>
 }
 
+function Avatar({ name, url }) {
+  const [failed, setFailed] = useState(null)
+  return <span className="avatar" title={name}>
+    {url && failed !== url ? <img src={url} alt="" loading="lazy" onError={() => setFailed(url)} /> : initials(name || '')}
+  </span>
+}
+
 function Dialog({ title, close, children }) {
   const ref = useRef(null)
   useEffect(() => { ref.current.showModal() }, [])
@@ -94,7 +101,7 @@ function Directory({ entries, busy, run }) {
   </section>
 }
 
-export default function Admin({ name, ads, books, categories, reload, logout, error }) {
+export default function Admin({ me, ads, books, categories, reload, logout, error }) {
   const [page, setPage] = useState(0)
   const [data, setData] = useState(null)
   const [search, setSearch] = useState('')
@@ -155,6 +162,9 @@ export default function Admin({ name, ads, books, categories, reload, logout, er
   }
   const select = id => { setSelected(id); setWarning(''); setMessage(''); setFailure('') }
   const person = data?.users.find(u => u.id === selected)
+  const myId = session()?.id
+  const admin = data?.users.find(u => u.id === myId)
+  const avatarOf = user => user?.avatarUrl ?? (user?.id === myId ? me.avatarUrl : null)
   const reports = data?.reports.filter(r => !r.status).length
   const users = data?.users.filter(u => matches(u.fullName,search)) || []
   const listings = [...ads].sort((a,b) => b.id-a.id).filter(a => matches(a.title + ' ' + a.city,search))
@@ -183,7 +193,7 @@ export default function Admin({ name, ads, books, categories, reload, logout, er
         <h1>{pages[page]}</h1>
         <button title="Обновить" aria-label="Обновить" disabled={busy} onClick={refresh}><Icon i={6}/></button>
         <button aria-label="Тёмная тема" aria-pressed={dark} onClick={() => setDark(!dark)}>{dark ? '☀' : '☾'}</button>
-        <span className="avatar" title={name}>{initials(name)}</span>
+        <Avatar name={me.name} url={admin ? avatarOf(admin) : me.avatarUrl} />
         <button onClick={() => { logout(); location.assign('/') }}>Выйти</button>
       </header>
       {!person && feedback}
@@ -208,7 +218,7 @@ export default function Admin({ name, ads, books, categories, reload, logout, er
         <input type="search" placeholder="Поиск по имени или фамилии" value={search} onChange={e => setSearch(e.target.value)}/>
         <small>Найдено · {users.length}</small>
         {users.map(u => <button key={u.id} className="admin-line" onClick={() => select(u.id)}>
-          <span className="avatar">{initials(u.fullName)}</span>
+          <Avatar name={u.fullName} url={avatarOf(u)} />
           <span className="grow">{u.fullName}<small>{u.city || 'Город не указан'} · Объявлений: {u.listings}</small></span>
           <span className={'tag ' + (u.locked ? 'blocked' : '')}>{u.admin ? 'Администратор' : u.locked ? 'Заблокирован' : 'Активен'}</span> ›
         </button>)}
@@ -230,7 +240,7 @@ export default function Admin({ name, ads, books, categories, reload, logout, er
         </div>)}
       </section>}
       {data && page === 4 && <Directory entries={entries} busy={busy} run={run}/>}
-      {person && <Dialog title={person.fullName} close={() => select(null)}>
+      {person && <Dialog title={<span className="admin-person"><Avatar name={person.fullName} url={avatarOf(person)} />{person.fullName}</span>} close={() => select(null)}>
         <small>{person.city || 'Город не указан'} · Последняя активность: {date(person.lastSeen)}</small>
         <p>{person.admin ? 'Администратор' : person.locked ? 'Заблокирован до ' + new Date(person.lockoutEnd).toLocaleDateString('ru-RU') : 'Активный аккаунт'}</p>
         {feedback}

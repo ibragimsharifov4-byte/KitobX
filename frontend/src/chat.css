@@ -1,0 +1,51 @@
+dialog.screen:has(.inbox,.chat-head) {
+  --tint: #f4f2fa; --bubble: white; --accent: #6846a5;
+  font: 400 15px/1.45 'Inter Variable', sans-serif;
+}
+.dark dialog.screen:has(.inbox,.chat-head) { --tint: #1c1c30; --bubble: #34344d; --accent: #cdb6ff }
+.inbox { max-width: 840px; margin: auto }
+.inbox h2, .chat-head, .peer-button, .thread, .chat-topic, .chat p small { display:flex; align-items:center; gap:12px }
+.inbox h2 { margin: 0 46px 22px 0; font-size:26px; letter-spacing:-.04em }
+.inbox h2 svg { color:var(--accent) }
+.inbox > p { text-align:center; color:var(--muted); margin-top:22vh }
+.thread { width:100%; padding:16px; border-bottom:1px solid var(--line); text-align:left; transition:background .18s }
+.thread:hover, .peer-button:hover, .chat-head > button:hover { background:var(--tint); border-radius:14px }
+.peer-avatar { position:relative; flex:none; width:52px; height:52px; display:grid; place-items:center; border-radius:50%; background:#e5dcfb; color:#563d8a; font-weight:700; text-transform:uppercase }
+.peer-avatar img { position:absolute; width:100%; height:100%; border-radius:50%; object-fit:cover }
+.peer-avatar i { position:absolute; width:14px; height:14px; background:#22ad75; border:2px solid var(--bubble); border-radius:50%; right:0; bottom:1px }
+.thread-copy { min-width:0; flex:1; display:grid; gap:4px; text-align:left }
+.thread-copy > * { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.thread-copy strong { font-size:16px }
+.thread-copy > span, .thread-stats { color:var(--muted); font-size:14px; font-weight:400 }
+.thread-stats { display:grid; gap:5px; justify-items:end; font-size:12px }
+.thread-stats b { padding:2px 7px; min-width:22px; border-radius:14px; background:#6846a5; color:white; text-align:center }
+.thread-stats small { color:var(--accent); margin:0; font-size:12px }
+.chat-head { margin:0 52px 12px 0; gap:6px }
+.chat-head > button:first-child, .composer button { display:grid; place-items:center; width:44px; height:44px; flex:none; border-radius:50%; color:var(--accent) }
+.peer-button { padding:4px; min-width:0; max-width:calc(100% - 50px) }
+.peer-button svg { flex:none }
+.peer-button[aria-expanded=true] svg { transform:rotate(180deg) }
+.peer-profile { overflow:auto; max-height:30dvh; flex:none }
+.screen > .chat { background:var(--tint); padding:18px clamp(12px,4vw,60px); border-radius:20px }
+.screen .chat p { background:var(--bubble); max-width:min(82%,580px); padding:10px 14px 7px; margin-bottom:7px; white-space:pre-wrap }
+.screen .chat .mine { background:#6946ab; color:white }
+.screen .chat p small { justify-content:flex-end; gap:5px; font-size:11px; margin-top:3px }
+.chat small svg { width:16px; height:16px }
+.chat-day, .chat-topic { width:fit-content; max-width:100%; margin:8px auto 18px; padding:5px 13px; background:var(--bubble); color:var(--muted); border-radius:16px; font-size:12px }
+.chat-topic { margin-top:12vh; font-size:15px }
+.screen .composer { gap:8px }
+.screen .composer input:not([hidden]) { background:var(--tint); border-color:transparent; border-radius:24px; font-size:16px; padding:12px 18px }
+.composer button[type=submit] { background:#6846a5; color:white }
+.composer button:disabled { opacity:.55; cursor:default }
+.composer button:hover:not(:disabled) { background:#54368d; color:white }
+.composer svg { width:20px }
+@media(max-width:600px) {
+  dialog.screen[open]:has(> .chat-head) { padding:10px 10px max(10px,env(safe-area-inset-bottom)) }
+  .thread { padding:14px 0; gap:10px }
+  .chat-head { gap:0; margin-right:46px }
+  .peer-button { gap:8px; flex:1 }
+  .peer-button .peer-avatar { width:40px; height:40px }
+  .thread-copy > span { font-size:13px }
+  .screen .composer { gap:4px }
+  .screen .chat p { max-width:90% }
+}

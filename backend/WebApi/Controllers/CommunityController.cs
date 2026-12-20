@@ -111,11 +111,19 @@ public class CommunityController(KitobXDbContext db, CurrentUser user, IOutputCa
         var chats = await db.Conversations.Where(c => db.ConversationParticipants.Any(p => p.UserId == me && p.ConversationId == c.Id))
             .Select(c => new {
                 c.Id, c.Title,
-                Person = db.ConversationParticipants.Where(p => p.ConversationId == c.Id && p.UserId != me).Select(p => p.User.FullName).FirstOrDefault(),
+                Peer = db.ConversationParticipants.Where(p => p.ConversationId == c.Id && p.UserId != me)
+                    .OrderBy(p => p.Id).Select(p => new {
+                        p.UserId, p.User.FullName,
+                        AvatarUrl = db.UserProfiles.Where(x => x.UserId == p.UserId).Select(x => x.AvatarUrl).FirstOrDefault()
+                    }).FirstOrDefault(),
+                Last = db.Messages.Where(m => m.ConversationId == c.Id).OrderByDescending(m => m.Id)
+                    .Select(m => new { m.Id, m.CreatedAt, m.Type, Text = m.Type == Domain.Enums.MessageType.Text ? m.Text.Substring(0, 120) : "", Mine = m.SenderId == me }).FirstOrDefault(),
                 Online = db.ConversationParticipants.Any(p => p.ConversationId == c.Id && p.UserId != me && p.User.LastSeen > now.AddMinutes(-1)),
                 Unread = db.Messages.Count(m => m.ConversationId == c.Id && m.SenderId != me && !m.IsRead)
             }).ToListAsync();
-        return ApiResponse<object>.Ok(new { notices, chats });
+        return ApiResponse<object>.Ok(new { notices, chats = chats.OrderByDescending(c => c.Last?.Id).Select(c => new {
+            c.Id, c.Title, c.Online, c.Unread, c.Last, Person = c.Peer?.FullName, PersonId = c.Peer?.UserId, AvatarUrl = c.Peer?.AvatarUrl
+        }) });
     }
 
     [HttpPost("seen/{id:int}")]
@@ -179,6 +187,7 @@ public class CommunityController(KitobXDbContext db, CurrentUser user, IOutputCa
         var users = await db.Users.OrderBy(u => u.FullName).Select(u => new {
             u.Id, u.FullName, u.LastSeen, u.LockoutEnd, Locked = u.LockoutEnd > DateTimeOffset.UtcNow,
             City = db.UserProfiles.Where(p => p.UserId == u.Id).Select(p => p.City).FirstOrDefault(),
+            AvatarUrl = db.UserProfiles.Where(p => p.UserId == u.Id).Select(p => p.AvatarUrl).FirstOrDefault(),
             Listings = db.BookListings.Count(l => l.UserId == u.Id),
             Admin = db.UserRoles.Any(r => r.UserId == u.Id && db.Roles.Any(role => role.Id == r.RoleId && role.Name == "Admin"))
         }).ToListAsync();

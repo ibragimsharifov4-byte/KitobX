@@ -1,6 +1,9 @@
 export const lang = localStorage.getItem('language') || 'ru'
 document.documentElement.lang = lang
 const words = {
+  "Вы": ["Шумо","You"],
+  "К диалогам": ["Ба суҳбатҳо","Back to chats"],
+  "Сегодня": ["Имрӯз","Today"],
   "Личная информация": ["Маълумоти шахсӣ","Personal information"],
   "Загрузить фото": ["Бор кардани акс","Upload photo"],
   "Изменить фото": ["Иваз кардани акс","Change photo"],
