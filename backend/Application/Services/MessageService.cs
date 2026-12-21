@@ -8,6 +8,8 @@ namespace Application.Services;
 
 public class MessageService(IMessageRepository repository) : IMessageService
 {
+    public Task<PagedResponse<MessageDto>> PageAsync(MessageFilter filter, PaginationFilter page, CancellationToken ct) => repository.PageAsync(filter, page, ct);
+
     public async Task<ApiResponse<List<MessageDto>>> GetAllAsync(MessageFilter filter)
     {
         var data = await repository.GetAllAsync(filter);

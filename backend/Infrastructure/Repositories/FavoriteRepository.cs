@@ -28,9 +28,14 @@ public class FavoriteRepository(KitobXDbContext db, CurrentUser user) : IFavorit
 
     public async Task<Favorite> AddAsync(Favorite entity)
     {
-        if (!user.IsAdmin || entity.UserId == "") entity.UserId = user.Id;
+        entity.UserId = user.Id;
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(25, {entity.BookListingId})");
+        var previous = await db.Favorites.FirstOrDefaultAsync(x => x.UserId == entity.UserId && x.BookListingId == entity.BookListingId);
+        if (previous != null) return previous;
         db.Favorites.Add(entity);
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
         return entity;
     }
 
@@ -40,6 +45,7 @@ public class FavoriteRepository(KitobXDbContext db, CurrentUser user) : IFavorit
         var admin = user.IsAdmin;
         if (!await db.Favorites.Where(x => admin || x.UserId == me).AnyAsync(x => x.Id == entity.Id)) return false;
         db.Favorites.Update(entity);
+        db.Entry(entity).Property(x => x.BookListingId).IsModified = false;
         db.Entry(entity).Property(x => x.CreatedAt).IsModified = false;
         db.Entry(entity).Property(x => x.UserId).IsModified = false;
         await db.SaveChangesAsync();

@@ -24,7 +24,7 @@ services:
     container_name: kitobx-api
     restart: unless-stopped
     environment:
-      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_HTTP_PORTS: 8080
       ClientUrl: ${CLIENT_URL:-http://localhost:3001}
       Smtp__Host: ${SMTP_HOST:-}
@@ -40,6 +40,12 @@ services:
       Admin__Password: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
     ports:
       - "127.0.0.1:${API_PORT:-5001}:8080"
+    healthcheck:
+      test: ["CMD", "dotnet", "WebApi.dll", "--healthcheck"]
+      interval: 20s
+      timeout: 7s
+      retries: 5
+      start_period: 30s
     volumes:
       - kitobx-uploads:/app/wwwroot/uploads
       - kitobx-keys:/root/.aspnet/DataProtection-Keys
@@ -57,7 +63,8 @@ services:
     ports:
       - "127.0.0.1:${CLIENT_PORT:-3001}:80"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
 volumes:
   kitobx-postgres-data:

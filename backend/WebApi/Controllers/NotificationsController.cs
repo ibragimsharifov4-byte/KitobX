@@ -8,10 +8,16 @@ using Microsoft.AspNetCore.OutputCaching;
 namespace WebApi.Controllers;
 
 [ApiController]
+[Asp.Versioning.ApiVersion("1.0")]
+[Route("api/v1/[controller]")]
 [Route("api/[controller]")]
 [Authorize]
 public class NotificationsController(INotificationService service) : ControllerBase
 {
+    [HttpGet("page")]
+    public async Task<ApiResponse<PagedResponse<NotificationDto>>> Page([FromQuery] NotificationFilter filter, [FromQuery] PaginationFilter page, CancellationToken ct) =>
+        ApiResponse<PagedResponse<NotificationDto>>.Ok(await service.PageAsync(filter, page, ct));
+
     [HttpGet]
     public Task<ApiResponse<List<NotificationDto>>> GetAll([FromQuery] NotificationFilter filter) => service.GetAllAsync(filter);
 

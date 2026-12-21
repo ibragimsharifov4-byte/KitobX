@@ -1,6 +1,7 @@
 using Application.DTOs;
 using Application.Interfaces.Repositories;
 using Domain.Entities;
+using Domain.Enums;
 using Infrastructure.Data;
 using Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
@@ -11,13 +12,16 @@ public class BookImageRepository(KitobXDbContext db, CurrentUser user) : IBookIm
 {
     public Task<List<BookImage>> GetAllAsync(BookImageFilter filter)
     {
-        var query = db.BookImages.AsNoTracking();
+        var query = Visible();
         if (filter.BookListingId != null) query = query.Where(x => x.BookListingId == filter.BookListingId);
         if (!string.IsNullOrWhiteSpace(filter.Url)) query = query.Where(x => EF.Functions.ILike(x.Url, $"%{filter.Url}%"));
         return query.OrderBy(x => x.Id).ToListAsync();
     }
 
-    public Task<BookImage?> GetByIdAsync(int id) => db.BookImages.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+    private IQueryable<BookImage> Visible() => db.BookImages.AsNoTracking().Where(x =>
+        x.BookListing.Status <= ListingStatus.Reserved || x.BookListing.UserId == user.Id || user.IsAdmin);
+
+    public Task<BookImage?> GetByIdAsync(int id) => Visible().FirstOrDefaultAsync(x => x.Id == id);
 
     public async Task<BookImage?> AddAsync(BookImage entity)
     {

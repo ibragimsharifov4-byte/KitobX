@@ -1,3 +1,5 @@
+using WebApi.Middlewares;
+using Application.Responses;
 using System.Threading.RateLimiting;
 using WebApi.Services;
 using System.Text;
@@ -11,25 +13,57 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Serilog;
 
+if (args.Contains("--healthcheck"))
+{
+    using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
+    Environment.ExitCode = (await client.GetAsync("http://127.0.0.1:8080/health")).IsSuccessStatusCode ? 0 : 1;
+    return;
+}
 Directory.CreateDirectory("wwwroot/uploads");
 var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration;
-if (OperatingSystem.IsWindows())
+if (builder.Environment.IsEnvironment("Testing"))
+{
+    var test = new Npgsql.NpgsqlConnectionStringBuilder(config.GetConnectionString("Default"));
+    if (test.Host != "127.0.0.1" || test.Port != 15439 || test.Database != "kitobx_tests")
+        throw new InvalidOperationException("Tests require isolated PostgreSQL.");
+}
+if (OperatingSystem.IsWindows() && builder.Environment.IsDevelopment())
 {
     var settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KitobX", "auth.json");
     if (Directory.Exists(Path.GetDirectoryName(settings)))
         config.AddJsonFile(settings, optional: true, reloadOnChange: true);
 }
 
-builder.Host.UseSerilog((_, log) => log.WriteTo.Console());
+foreach (var key in new[] { "ConnectionStrings:Default", "Jwt:Issuer", "Jwt:Audience", "Jwt:Key", "Admin:Email", "Admin:Password" })
+    if (string.IsNullOrWhiteSpace(config[key])) throw new InvalidOperationException("Missing setting: " + key);
+if (Encoding.UTF8.GetByteCount(config["Jwt:Key"]!) < 32) throw new InvalidOperationException("JWT key too short");
+builder.Host.UseSerilog((_, log) => log.MinimumLevel.Override("Microsoft", Serilog.Events.LogEventLevel.Fatal).WriteTo.Console());
 builder.Services.AddInfrastructure(config);
-builder.Services.AddControllers();
+builder.Services.AddControllers(o => o.Filters.Add<ResponseFilter>()).ConfigureApiBehaviorOptions(o =>
+    o.InvalidModelStateResponseFactory = action => new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(
+        ApiResponse<object>.Fail(400, builder.Environment.IsEnvironment("Testing") ? string.Join(", ", action.ModelState.Where(p => p.Value?.Errors.Count > 0).Select(p => p.Key)) : "Проверь поля формы")));
+builder.Services.AddApiVersioning(options =>
+{
+    options.DefaultApiVersion = new Asp.Versioning.ApiVersion(1, 0);
+    // Legacy /api routes must accept requests without a version.
+#pragma warning disable AV0016
+    options.AssumeDefaultVersionWhenUnspecified = true;
+#pragma warning restore AV0016
+    options.ApiVersionReader = new Asp.Versioning.QueryStringApiVersionReader();
+    options.ReportApiVersions = true;
+}).AddMvc().AddApiExplorer();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<PasswordMail>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PasswordMail>());
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
+    foreach (var (name, limit) in new[] { ("registration", 6), ("login", 20), ("uploads", 30), ("messages", 90) })
+        options.AddPolicy(name, context => RateLimitPartition.GetFixedWindowLimiter(
+            context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ??
+            context.Connection.RemoteIpAddress?.ToString() ?? "local",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Environment.IsEnvironment("Testing") ? 100 : limit, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("recovery", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "local",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
@@ -37,18 +71,34 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddOutputCache();
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(o => o.TokenValidationParameters = new TokenValidationParameters
+    .AddJwtBearer(o =>
     {
+        o.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = c =>
+            {
+                if (c.Request.Headers["X-KitobX"] == "browser" && !c.Request.Headers.ContainsKey("Authorization"))
+                    c.Token = c.Request.Cookies["kitobx-session"];
+                return Task.CompletedTask;
+            }
+        };
+        o.TokenValidationParameters = new TokenValidationParameters
+    {
+        ValidateLifetime = true, ValidateIssuer = true, ValidateAudience = true,
+        ValidAlgorithms = [SecurityAlgorithms.HmacSha256], ClockSkew = TimeSpan.FromSeconds(15),
         ValidateIssuerSigningKey = true,
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(config["Jwt:Key"]!)),
         ValidIssuer = config["Jwt:Issuer"],
         ValidAudience = config["Jwt:Audience"]
+        };
     });
 builder.Services.AddAuthorization();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o =>
 {
+    o.SwaggerDoc("v1", new OpenApiInfo { Title = "KitobX", Version = "1.0" });
+    o.DocInclusionPredicate((_, api) => api.RelativePath?.StartsWith("api/v1/") == true);
     o.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Type = SecuritySchemeType.Http,
@@ -73,7 +123,7 @@ using (var scope = app.Services.CreateScope())
     var services = scope.ServiceProvider;
     var db = services.GetRequiredService<KitobXDbContext>();
     var firstRun = !(await db.Database.GetAppliedMigrationsAsync()).Any();
-    await db.Database.MigrateAsync();
+    if (firstRun || config.GetValue<bool>("ApplyMigrations")) await db.Database.MigrateAsync();
     var defaultCategories = new[]
     {
         "Художественная литература", "Учебники", "Роман", "Детская литература",
@@ -95,8 +145,9 @@ using (var scope = app.Services.CreateScope())
         "Поэзия", "Научно-популярный", "Учебная", "Детская", "Психология",
         "Бизнес", "Саморазвитие", "Классика", "Ужасы", "Эссе"
     };
+    var existingGenres = await db.Genres.Select(x => x.Name).ToListAsync();
     foreach (var name in defaultGenres)
-        if (!await db.Genres.AnyAsync(x => x.Name == name))
+        if (!existingGenres.Contains(name))
             db.Genres.Add(new Genre { Name = name });
 
     await db.SaveChangesAsync();
@@ -111,19 +162,42 @@ using (var scope = app.Services.CreateScope())
     if (await users.FindByEmailAsync(email) == null)
     {
         var admin = new AppUser { UserName = email, Email = email, FullName = "Admin" };
-        await users.CreateAsync(admin, config["Admin:Password"]!);
+        var created = await users.CreateAsync(admin, config["Admin:Password"]!);
+        if (!created.Succeeded) throw new InvalidOperationException("Invalid admin configuration");
         await users.AddToRoleAsync(admin, "Admin");
     }
 }
 
-app.UseSwagger();
-app.UseSwaggerUI();
+if (app.Environment.IsProduction() && config.GetValue<bool>("BehindTlsProxy"))
+{
+    if (!Uri.TryCreate(config["ClientUrl"], UriKind.Absolute, out var origin) || origin.Scheme != "https")
+        throw new InvalidOperationException("Production requires an HTTPS ClientUrl");
+    app.Use(async (ctx, next) =>
+    {
+        if (ctx.Request.Headers["X-Forwarded-Proto"] == "https") ctx.Request.Scheme = "https";
+        await next();
+    });
+}
+app.UseMiddleware<RequestLoggingMiddleware>();
+app.UseMiddleware<ExceptionHandlingMiddleware>();
+if (!app.Environment.IsProduction())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+if (app.Environment.IsProduction())
+{
+    app.UseHsts();
+    app.UseWhen(c => !c.Request.Path.StartsWithSegments("/health"), branch => branch.UseHttpsRedirection());
+}
+// HTML number inputs submit decimal values with a dot, regardless of server locale.
+app.UseRequestLocalization("en-US");
 app.UseStaticFiles();
-app.UseRateLimiter();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.Use(async (context, next) =>
 {
-    if (context.User.Identity?.IsAuthenticated == true)
+    if (context.User.Identity?.IsAuthenticated == true && !context.Request.Path.StartsWithSegments("/api/auth") && !context.Request.Path.StartsWithSegments("/api/v1/auth"))
     {
         var me = context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
         var db = context.RequestServices.GetRequiredService<KitobXDbContext>();
@@ -142,5 +216,9 @@ app.Use(async (context, next) =>
 });
 app.UseAuthorization();
 app.UseOutputCache();
+app.MapGet("/health", async (KitobXDbContext db, CancellationToken ct) =>
+    await db.Database.CanConnectAsync(ct) ? Results.Ok() : Results.StatusCode(503));
 app.MapControllers();
 app.Run();
+
+public partial class Program { }

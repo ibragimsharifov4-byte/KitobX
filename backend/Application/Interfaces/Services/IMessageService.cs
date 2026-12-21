@@ -5,6 +5,7 @@ namespace Application.Interfaces.Services;
 
 public interface IMessageService
 {
+    Task<PagedResponse<MessageDto>> PageAsync(MessageFilter filter, PaginationFilter page, CancellationToken ct);
     Task<ApiResponse<List<MessageDto>>> GetAllAsync(MessageFilter filter);
     Task<ApiResponse<MessageDto>> GetByIdAsync(int id);
     Task<ApiResponse<int>> CreateAsync(CreateMessageDto dto);

@@ -8,10 +8,17 @@ using Microsoft.AspNetCore.OutputCaching;
 namespace WebApi.Controllers;
 
 [ApiController]
+[Asp.Versioning.ApiVersion("1.0")]
+[Route("api/v1/[controller]")]
 [Route("api/[controller]")]
 [Authorize]
 public class ReviewsController(IReviewService service, IOutputCacheStore cache) : ControllerBase
 {
+    [AllowAnonymous]
+    [HttpGet("page")]
+    public async Task<ApiResponse<PagedResponse<ReviewDto>>> Page([FromQuery] ReviewFilter filter, [FromQuery] PaginationFilter page, CancellationToken ct) =>
+        ApiResponse<PagedResponse<ReviewDto>>.Ok(await service.PageAsync(filter, page, ct));
+
     [AllowAnonymous]
     [OutputCache(Duration = 60, Tags = new[] { "Review" })]
     [HttpGet]

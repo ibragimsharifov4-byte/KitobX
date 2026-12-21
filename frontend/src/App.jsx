@@ -8,7 +8,7 @@ import { Account, statuses } from './Community.jsx'
 import { Photos, BookFields } from './BookFields.jsx'
 import Settings, { toast } from './Settings.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api, session } from './api.js'
+import { api, session, pages } from './api.js'
 import { Chat, ChatList, userId } from './Chat.jsx'
 import Notifications from './Notifications.jsx'
 import AdView from './AdView.jsx'
@@ -127,7 +127,7 @@ export default function App() {
   }, [token])
 
   const [toastText, setToastText] = useState('')
-  const [images, setImages] = useState([])
+  const [languages, setLanguages] = useState([])
   const [ads, setAds] = useState([])
   const [filter, setFilter] = useState({ Title: '', CategoryId: '' })
   const [adFilter, setAdFilter] = useState({ City: '', Type: '' })
@@ -165,26 +165,43 @@ export default function App() {
 
   const [adError, setAdError] = useState('')
   const [loading, setLoading] = useState(true)
-  const [authors, setAuthors] = useState({})
+  const [page, setPage] = useState(1)
+  const [totalPages, setTotalPages] = useState(0)
+  const [extraAds, setExtraAds] = useState([])
+  const [linked, setLinked] = useState(null)
+  const currentSearch = useRef(null)
   const [sharedId, setSharedId] = useState(() => Number(new URLSearchParams(location.search).get('ad')))
+  const query = new URLSearchParams({ publicOnly:true, pageNumber:page, sort:more.sort || 'date' })
+  const fields = { search:filter.Title.trim(), categoryId:filter.CategoryId, city:adFilter.City, type:adFilter.Type,
+    genreId:more.genre, language:more.language, district:more.district, condition:more.condition, minPrice:more.min, maxPrice:more.max }
+  for (const [key,value] of Object.entries(fields)) if (value) query.set(key,value)
   const loadAds = async () => {
+    currentSearch.current?.abort()
+    const request = new AbortController()
+    currentSearch.current = request
+    setLoading(true)
     try {
-      setAds(await api('booklistings') || [])
+      const result = await api('booklistings/page?' + query, null, 'GET', request.signal)
+      if (request.signal.aborted) return
+      setAds(result.items)
+      setTotalPages(result.totalPages)
+      if (page > 1 && page > result.totalPages) setPage(1)
       setAdError('')
-    } catch { setAdError(t("Не удалось загрузить объявления.")) }
+    } catch {
+      if (!request.signal.aborted) setAdError(t("Не удалось загрузить объявления."))
+    } finally { if (!request.signal.aborted) setLoading(false) }
   }
   const loadBooks = async () => {
     try {
-      setBooks(await api('books') || [])
+      setBooks(await pages('books/page'))
       setApiError('')
     } catch { setApiError(t("Не удалось загрузить каталог.")) }
   }
-  const loadImages = () => api('bookimages').then(data => setImages(data || [])).catch(() => {})
-  const photoOf = ad => images.find(i => i.bookListingId === ad.id)?.url || ad.photoUrl
+  const photoOf = ad => ad.photos?.[0] || ad.photoUrl
   const reload = async () => {
     if (!token) return
     try {
-      const [profile, deals] = await Promise.all([api('community/me'), api('handovers')])
+      const [profile, deals] = await Promise.all([api('community/me'), pages('handovers/page')])
       if (session()?.token !== token) return
       setMe(profile)
       setItems(deals)
@@ -222,9 +239,6 @@ export default function App() {
   const account = (tab = 0) => {
     if (!token) return setModal('login')
     reload()
-    loadAds()
-    loadBooks()
-    loadImages()
     setModal({ kind: 'account', tab })
   }
   const openChat = async ad => {
@@ -243,20 +257,37 @@ export default function App() {
   }
 
   useEffect(() => {
-    Promise.all([loadBooks(), loadAds()]).finally(() => setLoading(false))
-    loadImages()
+    api('books/languages').then(setLanguages).catch(() => {})
     api('categories').then(data => setCategories(data || [])).catch(() => {})
     api('genres').then(data => setGenres(data || [])).catch(() => {})
-    Promise.all([api('authors'), api('bookauthors')]).then(([names, links]) => {
-      const byId = new Map(names.map(a => [a.id, a.fullName]))
-      const result = {}
-      for (const link of links) {
-        const name = byId.get(link.authorId)
-        if (name) result[link.bookId] = [result[link.bookId], name].filter(Boolean).join(', ')
-      }
-      setAuthors(result)
-    }).catch(() => {})
   }, [])
+  useEffect(() => {
+    const timer = setTimeout(loadAds, 280)
+    return () => { clearTimeout(timer); currentSearch.current?.abort() }
+  }, [query.toString(), token])
+  useEffect(() => { setPage(1) }, [filter, more, adFilter])
+  useEffect(() => {
+    if (!sharedId) return
+    const request = new AbortController()
+    api('booklistings/page?id=' + sharedId, null, 'GET', request.signal)
+      .then(data => setLinked(data.items[0])).catch(() => {})
+    return () => request.abort()
+  }, [sharedId, token])
+  useEffect(() => {
+    if (modal === 'add' || (adminPage && me?.admin)) loadBooks()
+  }, [modal === 'add', me?.admin])
+  const context = adminPage && me?.admin ? 'admin' : modal === 'add' ? 'add' : modal?.kind === 'chat' ? 'mine' :
+    modal?.kind === 'account' && modal.tab > 0 ? (modal.tab === 1 || modal.tab === 4 ? 'mine' : 'library') : ''
+  useEffect(() => {
+    setExtraAds([])
+    if (!context || !token) return
+    const request = new AbortController()
+    const where = context === 'mine' ? '?userId=' + userId() : ''
+    pages('booklistings/page' + where, request.signal).then(setExtraAds).catch(e => {
+      if (!request.signal.aborted) toast(e.message)
+    })
+    return () => request.abort()
+  }, [context, token, me, ads])
 
   useEffect(() => {
     const sync = () => {
@@ -278,31 +309,15 @@ export default function App() {
     }
   }, [token])
 
-  const books = useMemo(() => catalog.map(book => ({ ...book, author: authors[book.id] || book.authorName || book.author })), [catalog, authors])
-  const bookById = useMemo(() => new Map(books.map(book => [book.id, book])), [books])
-  const listings = ads.map(ad => {
-    const book = bookById.get(ad.bookId)
-    return { ...ad, title: ad.title || book?.title || t("Книга №") + ad.bookId, author: book?.author, photoUrl: photoOf(ad), note: book?.description }
-  })
+  const books = catalog
+  const enrich = ad => ({ ...ad, title:ad.book.title, author:ad.authors?.join(', ') || ad.book.authorName,
+    note:ad.book.description, photoUrl:photoOf(ad) })
+  const listings = extraAds.map(enrich)
   const openAd = (ad, offered) => {
     if (ad) setModal({ kind: 'ad', ad: { ...ad, offered } })
     else toast(t("Обнови список объявлений"))
   }
-  const search = filter.Title.trim().toLowerCase()
-  const visibleAds = ads.filter(ad => {
-    const book = bookById.get(ad.bookId)
-    const text = [ad.title || book?.title, ad.author || book?.author].join(' ').toLowerCase()
-    return ad.status <= 1 && text.includes(search) &&
-      (!more.min || ad.price >= Number(more.min)) &&
-      (!more.max || ad.price <= Number(more.max)) &&
-      (!more.condition || String(ad.condition) === more.condition) &&
-      (!more.language || book?.language === more.language) &&
-      (!more.district || ad.district?.toLowerCase().includes(more.district.trim().toLowerCase())) &&
-      (!filter.CategoryId || String(book?.categoryId) === filter.CategoryId) &&
-      (!adFilter.City || ad.city === adFilter.City) &&
-      (adFilter.Type === '' || ad.type === Number(adFilter.Type))
-  })
-
+  const visibleAds = ads.map(enrich)
   const close = () => {
     if (adminPage && !session()) return location.replace('/')
     setModal(null)
@@ -313,7 +328,7 @@ export default function App() {
       history.replaceState(null, '', location.pathname + '#listings')
     }
   }
-  const logout = () => { localStorage.removeItem('token'); setToken(null) }
+  const logout = () => { api('auth/logout', {}).catch(() => {}); localStorage.removeItem('token'); setToken(null) }
   const login = async data => {
     if (modal === 'register') await api('auth/register', data)
     const result = await api('auth/login', data)
@@ -325,42 +340,32 @@ export default function App() {
   }
   const publish = async data => {
     if (!token) throw new Error(t("Сначала войди в аккаунт"))
-    const cover = images.find(i => ads.some(a => a.bookId === Number(data.bookId) && a.id === i.bookListingId && (i.url.startsWith('/uploads/978') || i.url.startsWith('https://books.google.'))))?.url
+    const cover = extraAds.filter(x => x.bookId === Number(data.bookId)).flatMap(x => x.photos)
+      .find(url => url.startsWith('/uploads/978') || url.startsWith('https://books.google.'))
     if (!photos.length && !cover) throw new Error(t("Сначала добавь фото книги"))
-    let id = data.bookId
-    if (!id) {
-      id = await api('books', {
-        title: data.title.trim(), description: data.description, language: data.language, year: Number(data.year), authorName: data.author,
-        categoryId: Number(data.categoryId), genreId: Number(data.genreId),
-      })
-      setBookId(String(id))
-      await loadBooks()
+    const form = new FormData()
+    const listing = { bookId:data.bookId || 0, type:data.type, condition:data.condition, price:data.price || 0,
+      city:data.city.trim(), district:data.district.trim(), phone:data.hide ? '' : data.phone.trim(), whatsApp:data.hide ? '' : data.whatsApp.trim() }
+    for (const [key,value] of Object.entries(listing)) if (value !== '') form.append('listing.' + key,value)
+    if (!data.bookId) {
+      const book = { title:data.title.trim(), authorName:data.author, language:data.language, description:data.description,
+        year:data.year || 0, categoryId:data.categoryId, genreId:data.genreId }
+      for (const [key,value] of Object.entries(book)) if (value !== '') form.append('book.' + key,value)
     }
-    const listingId = await api('booklistings', {
-      bookId: Number(id), type: Number(data.type), condition: Number(data.condition),
-      price: Number(data.price || 0), city: data.city.trim(), district: data.district.trim(), phone: data.phone.trim(), whatsApp: data.whatsApp.trim(), status: 0,
-    })
-    try {
-      if (!photos.length && cover) await api('bookimages', { bookListingId: listingId, url: cover })
-      for (const photo of photos) {
-        const form = new FormData()
-        form.append('bookListingId', listingId)
-        form.append('file', photo)
-        await api('bookimages/upload', form)
-      }
-    } catch { toast(t("Объявление опубликовано, но не все фото загружены")) }
-    await Promise.all([loadAds(), loadImages(), reload()])
+    for (const photo of photos) form.append('photos',photo)
+    if (cover) form.append('cover',cover)
+    await api('bookimages/publish', form)
+    await Promise.all([loadAds(), reload()])
     close()
   }
   const updateFilter = (set, key) => event => set(current => ({ ...current, [key]: event.target.value }))
-  const shared = ads.find(ad => ad.id === sharedId)
-  const selectedAd = modal?.kind === 'ad' ? modal.ad : !modal && shared ?
-    { ...shared, note: bookById.get(shared.bookId)?.description, title: bookById.get(shared.bookId)?.title || t("Книга №") + shared.bookId } : null
+  const shared = linked?.id === sharedId ? enrich(linked) : null
+  const selectedAd = modal?.kind === 'ad' ? modal.ad : !modal && shared ? shared : null
 
   if (adminPage && token && !modal) {
     if (me?.admin) return <Admin ads={listings} books={books} categories={categories} me={me}
       logout={logout} error={adError || apiError}
-      reload={() => Promise.all([loadAds(), loadBooks(), loadImages(), api('categories').then(setCategories)])}/>
+      reload={() => Promise.all([loadAds(), loadBooks(), api('categories').then(setCategories)])}/>
     return <main className="notice"><h2>{accountError || (me ? 'Доступ только для администраторов' : 'Проверяем доступ…')}</h2>
       <a className="button button-primary" href="/">На сайт</a>
       {accountError && <button onClick={reload}>Повторить</button>}
@@ -433,7 +438,12 @@ export default function App() {
             <input value={more.min || ''} type="number" min="0" placeholder={t("Цена от")} onChange={updateFilter(setMore,'min')}/>
             <input value={more.max || ''} type="number" min="0" placeholder={t("Цена до")} onChange={updateFilter(setMore,'max')}/>
             <select value={more.condition || ''} onChange={updateFilter(setMore,'condition')}><option value="">{t("Все состояния")}</option>{conditions.map((c,i) => <option key={c} value={i}>{c}</option>)}</select>
-            <select value={more.language || ''} onChange={updateFilter(setMore,'language')}><option value="">{t("Все языки")}</option>{[...new Set(books.map(b => b.language).filter(Boolean))].map(l => <option key={l} value={l}>{t(l)}</option>)}</select>
+            <select value={more.language || ''} onChange={updateFilter(setMore,'language')}><option value="">{t("Все языки")}</option>{languages.filter(Boolean).map(l => <option key={l} value={l}>{t(l)}</option>)}</select>
+            <select aria-label={t("Жанр")} value={more.genre || ''} onChange={updateFilter(setMore,'genre')}><option value="">{t("Все жанры")}</option>{genres.map(g => <option key={g.id} value={g.id}>{t(g.name)}</option>)}</select>
+            <select aria-label={t("Сортировка")} value={more.sort || 'date'} onChange={updateFilter(setMore,'sort')}>
+              <option value="date">{t("Сначала новые")}</option><option value="low">{t("Сначала дешевле")}</option>
+              <option value="high">{t("Сначала дороже")}</option><option value="popular">{t("По популярности")}</option>
+            </select>
             <input placeholder={t("Район")} value={more.district || ''} onChange={updateFilter(setMore,'district')}/>
             <button onClick={() => { setMore({}); setFilter({ Title:'', CategoryId:'' }); setAdFilter({ City:'', Type:'' }) }}>{t("Сбросить фильтры")}</button>
           </div>
@@ -445,7 +455,7 @@ export default function App() {
           !visibleAds.length && <p className="notice">{loading ? t("Загружаем объявления…") : t("Пока нет подходящих объявлений.")}</p>}
         <div className="listing-grid">
           {visibleAds.map((ad, index) => {
-            const book = bookById.get(ad.bookId)
+            const book = ad.book
             const title = ad.title || book?.title || `Книга №${ad.bookId}`
             const author = ad.author || book?.author || t("Автор не указан")
             const category = categories.find(c => c.id === book?.categoryId)
@@ -472,6 +482,11 @@ export default function App() {
             </button>
           })}
         </div>
+        {totalPages > 1 && <div className="actions">
+          <button disabled={loading || page === 1} onClick={() => setPage(page-1)}>{t("Назад")}</button>
+          <span>{page} / {totalPages}</span>
+          <button disabled={loading || page >= totalPages} onClick={() => setPage(page+1)}>{t("Далее")}</button>
+        </div>}
       </section>
 
       <section className="benefits" id="how">
@@ -512,6 +527,9 @@ export default function App() {
         <label className="field-label">{t("Цена, сомони")}<input name="price" type="number" min="0" step="0.5" defaultValue="0" placeholder={t("Например, 35")} /><small>{t("Если отдаёшь бесплатно или предлагаешь обмен, оставь 0.")}</small></label>
         <label className="field-label">{t("Город")}<select name="city" required defaultValue=""><option value="" disabled>{t("Выбери город")}</option>{cityOptions}</select></label>
         <label className="field-label">{t("Район")}<input name="district" placeholder={t("Только район, без точного адреса")} maxLength="70"/></label>
+        <label><input style={{width:'auto'}} type="checkbox" name="hide" onChange={e => {
+          for (const key of ['phone','whatsApp']) e.target.form.elements[key].disabled = e.target.checked
+        }}/> {t("Скрыть телефон и WhatsApp")}</label>
         <label className="field-label">{t("Номер телефона")}<input name="phone" type="tel" placeholder="+992 900 00 00 00" required /></label>
         <label className="field-label">{t("Номер WhatsApp")}<input name="whatsApp" type="tel" placeholder="+992 900 00 00 00" required /><small>{t("Покупатели смогут написать тебе в WhatsApp одной кнопкой.")}</small></label>
       </Form>
@@ -527,9 +545,9 @@ export default function App() {
       <button className="plus" onClick={() => setModal(token ? 'add' : 'login')}>＋</button>
       <button onClick={() => setModal(token ? 'chats' : 'login')}>{t("Чаты")}</button><button onClick={() => account()}>{t("Профиль")}</button>
     </nav>
-    {selectedAd && <Modal full wide onClose={close}><AdView key={selectedAd.id} ad={selectedAd} favorite={me?.favorites.find(f => f.bookListingId === selectedAd.id)} refresh={reload} photos={images.filter(i => i.bookListingId === selectedAd.id).map(i => i.url)} photo={photoOf(selectedAd) || bookById.get(selectedAd.bookId)?.coverUrl} priceText={priceText} conditions={conditions} listingTypes={listingTypes} token={token} onLogin={() => setModal('login')} onChat={openChat} onChanged={deleted => { loadAds(); if (deleted) close() }} /></Modal>}
+    {selectedAd && <Modal full wide onClose={close}><AdView key={selectedAd.id} ad={selectedAd} favorite={me?.favorites.find(f => f.bookListingId === selectedAd.id)} refresh={reload} photos={selectedAd.photos || []} photo={photoOf(selectedAd)} priceText={priceText} conditions={conditions} listingTypes={listingTypes} token={token} onLogin={() => setModal('login')} onChat={openChat} onChanged={deleted => { loadAds(); if (deleted) close() }} /></Modal>}
     {modal === 'chats' && <Modal full onClose={close}><ChatList refresh={refresh} chats={activity?.error ? false : activity?.chats} onOpen={c => setModal({ kind: 'chat', id: c.id, title: c.title })} /></Modal>}
-    {modal?.kind === 'chat' && <Modal full onClose={close}><Chat onBack={() => { refresh(); setModal('chats') }} info={activity?.chats?.find(c => c.id === modal.id)} ads={listings} reload={() => Promise.all([loadAds(),reload(),refresh()])} id={modal.id} title={modal.title} /></Modal>}
+    {modal?.kind === 'chat' && <Modal full onClose={close}><Chat key={modal.id} refresh={refresh} onBack={() => { refresh(); setModal('chats') }} info={activity?.chats?.find(c => c.id === modal.id)} ads={listings} reload={() => Promise.all([loadAds(),reload(),refresh()])} id={modal.id} title={modal.title} /></Modal>}
     </div>
   </div>
 }

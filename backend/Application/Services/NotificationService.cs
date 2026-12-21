@@ -8,6 +8,8 @@ namespace Application.Services;
 
 public class NotificationService(INotificationRepository repository) : INotificationService
 {
+    public Task<PagedResponse<NotificationDto>> PageAsync(NotificationFilter filter, PaginationFilter page, CancellationToken ct) => repository.PageAsync(filter, page, ct);
+
     public async Task<ApiResponse<List<NotificationDto>>> GetAllAsync(NotificationFilter filter)
     {
         var data = await repository.GetAllAsync(filter);

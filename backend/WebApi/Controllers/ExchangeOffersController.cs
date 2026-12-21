@@ -8,6 +8,8 @@ using Microsoft.AspNetCore.OutputCaching;
 namespace WebApi.Controllers;
 
 [ApiController]
+[Asp.Versioning.ApiVersion("1.0")]
+[Route("api/v1/[controller]")]
 [Route("api/[controller]")]
 [Authorize]
 public class ExchangeOffersController(IExchangeOfferService service) : ControllerBase

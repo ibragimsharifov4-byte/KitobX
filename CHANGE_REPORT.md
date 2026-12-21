@@ -1,0 +1,188 @@
+# KitobX — отчёт по изменениям от a8f821a
+
+## Что изменилось
+
+- Контроллеры сообщества, передач, категорий и загрузки фотографий используют сервисы. Для сообщества и передач выделены репозитории. Координация файлов и транзакции остаётся в Infrastructure.
+- Валидация DTO, обработка исключений, журнал запросов и HTTP-статусы приведены к общей схеме. Добавлены ограничения частоты запросов, проверка блокировки и отзыва сеансов. Новый браузерный вход использует HttpOnly cookie, для прежних клиентов сохранён Bearer.
+- Добавлены маршруты v1, фильтры каталога, страницы с количеством результатов, кэширование справочников и загрузка новых сообщений по afterId. В чате можно подгружать историю.
+- При публикации проверяется декодирование изображений. Ошибка второй фотографии отменяет публикацию. Исправлен разбор дробной цены. Добавлен звонок через tel и возможность не указывать контакт. При скрытии контакта форма отправляет пустое значение, отдельного приватного номера в БД нет.
+- Добавлены ежедневные напоминания Quartz по времени Душанбе и проверка повторного запуска. Настроены health checks, отдельная production-конфигурация Compose и шаблон nginx.
+- Новая миграция 20261221143232_MarketplaceIndexes добавляет шесть уникальных индексов и индекс сообщений. Проверка на дубликаты по шести условиям не выявила конфликтов на момент чтения. Повторите её непосредственно перед обновлением. На пользовательские БД миграция не применялась.
+
+## Зависимости NuGet
+
+Добавлены Asp.Versioning.Mvc.ApiExplorer 10.2.1, Quartz.Extensions.Hosting 3.22.14, SkiaSharp и SkiaSharp.NativeAssets.Linux.NoDependencies 3.119.4, Microsoft.Bcl.Cryptography 10.0.16.
+
+В тестах используются Microsoft.AspNetCore.Mvc.Testing 10.0.16, xunit 2.9.3, xunit.runner.visualstudio 3.1.4, Microsoft.NET.Test.Sdk 17.14.1, coverlet.collector 6.0.4.
+
+Обновлены Microsoft.Extensions.Identity.Stores, Microsoft.AspNetCore.Identity.EntityFrameworkCore, Microsoft.AspNetCore.Authentication.JwtBearer и Microsoft.EntityFrameworkCore.Design до 10.0.16, Npgsql.EntityFrameworkCore.PostgreSQL до 10.0.4 и Swashbuckle.AspNetCore до 10.3.1.
+
+## Проверки и границы
+
+- dotnet restore и Release-сборка прошли. Прошли 11 модульных и 11 интеграционных тестов. Для интеграционных тестов использовалась отдельная PostgreSQL 17 на порту 15439. Проверены миграции, права, сессии, публикация, фильтры, лайки, избранное, чат, одновременное подтверждение передачи, отзывы и напоминания.
+- npm ci и npm run build прошли. npm предупредил о политике запуска postinstall для esbuild. В Chrome на тестовой базе проверены вход, админка, публикация с дробной ценой и список чатов. Проверена ширина 375 px для русского, таджикского и английского. Последняя правка заголовка сеанса и keepalive проверена сборкой, отдельный браузерный прогон после неё не выполнялся.
+- Обе конфигурации Compose прошли config --quiet. Образы kitobx-api и kitobx-client собраны через docker compose build. Рабочие контейнеры не пересоздавались. Реальные письма, внешний TLS, промышленная нагрузка, все языковые варианты ошибок и работа нескольких экземпляров API не проверялись. Кэш и ограничение повторных просмотров локальны для экземпляра. За прокси проверьте распределение лимитов по IP.
+- Старые маршруты без пагинации сохранены. Часть вспомогательных списков, включая передачи в кабинете, клиент пока собирает из всех страниц. Обновление чата остаётся периодическим. Полное покрытие всех пользовательских сценариев тестами не достигнуто.
+
+[Запуск, миграции и настройка окружения](README.md)
+
+## Изменённые файлы (124)
+
+- .gitignore
+- README.md
+- backend/.dockerignore
+- backend/Application/DTOs/Advertising/PromotionDtos.cs
+- backend/Application/DTOs/Advertising/PromotionPaymentDtos.cs
+- backend/Application/DTOs/Advertising/PromotionPlanDtos.cs
+- backend/Application/DTOs/Books/AuthorDtos.cs
+- backend/Application/DTOs/Books/BookAuthorDtos.cs
+- backend/Application/DTOs/Books/BookDtos.cs
+- backend/Application/DTOs/Books/BookImageDtos.cs
+- backend/Application/DTOs/Books/BookListingDtos.cs
+- backend/Application/DTOs/Books/BookViewDtos.cs
+- backend/Application/DTOs/Books/CategoryDtos.cs
+- backend/Application/DTOs/Books/GenreDtos.cs
+- backend/Application/DTOs/Chat/ConversationDtos.cs
+- backend/Application/DTOs/Chat/ConversationParticipantDtos.cs
+- backend/Application/DTOs/Chat/MessageAttachmentDtos.cs
+- backend/Application/DTOs/Chat/MessageDtos.cs
+- backend/Application/DTOs/Exchange/ExchangeHistoryDtos.cs
+- backend/Application/DTOs/Exchange/ExchangeOfferDtos.cs
+- backend/Application/DTOs/Exchange/ExchangeRequestDtos.cs
+- backend/Application/DTOs/Moderation/ModerationActionDtos.cs
+- backend/Application/DTOs/Moderation/ReportDtos.cs
+- backend/Application/DTOs/Moderation/UserBanDtos.cs
+- backend/Application/DTOs/Notifications/NotificationDtos.cs
+- backend/Application/DTOs/Notifications/NotificationPreferenceDtos.cs
+- backend/Application/DTOs/Sales/PaymentDtos.cs
+- backend/Application/DTOs/Sales/PurchaseRequestDtos.cs
+- backend/Application/DTOs/Sales/SaleTransactionDtos.cs
+- backend/Application/DTOs/Social/BookLikeDtos.cs
+- backend/Application/DTOs/Social/FavoriteDtos.cs
+- backend/Application/DTOs/Social/ReviewDtos.cs
+- backend/Application/DTOs/Users/AuthDtos.cs
+- backend/Application/DTOs/Users/UserAddressDtos.cs
+- backend/Application/DTOs/Users/UserProfileDtos.cs
+- backend/Application/DTOs/Users/UserRatingDtos.cs
+- backend/Application/Interfaces/Repositories/IBookListingRepository.cs
+- backend/Application/Interfaces/Repositories/IBookRepository.cs
+- backend/Application/Interfaces/Repositories/ICategoryRepository.cs
+- backend/Application/Interfaces/Repositories/IMessageRepository.cs
+- backend/Application/Interfaces/Repositories/INotificationRepository.cs
+- backend/Application/Interfaces/Repositories/IReportRepository.cs
+- backend/Application/Interfaces/Repositories/IReviewRepository.cs
+- backend/Application/Interfaces/Services/IBookListingService.cs
+- backend/Application/Interfaces/Services/IBookService.cs
+- backend/Application/Interfaces/Services/IMessageService.cs
+- backend/Application/Interfaces/Services/INotificationService.cs
+- backend/Application/Interfaces/Services/IReportService.cs
+- backend/Application/Interfaces/Services/IReviewService.cs
+- backend/Application/Responses/ApiResponse.cs
+- backend/Application/Services/BookListingService.cs
+- backend/Application/Services/BookService.cs
+- backend/Application/Services/CategoryService.cs
+- backend/Application/Services/MessageService.cs
+- backend/Application/Services/NotificationService.cs
+- backend/Application/Services/ReportService.cs
+- backend/Application/Services/ReviewService.cs
+- backend/Dockerfile
+- backend/Domain/Domain.csproj
+- backend/Infrastructure/Data/KitobXDbContext.cs
+- backend/Infrastructure/Data/Migrations/KitobXDbContextModelSnapshot.cs
+- backend/Infrastructure/DependencyInjection.cs
+- backend/Infrastructure/Infrastructure.csproj
+- backend/Infrastructure/Repositories/BookImageRepository.cs
+- backend/Infrastructure/Repositories/BookLikeRepository.cs
+- backend/Infrastructure/Repositories/BookListingRepository.cs
+- backend/Infrastructure/Repositories/BookRepository.cs
+- backend/Infrastructure/Repositories/CategoryRepository.cs
+- backend/Infrastructure/Repositories/ConversationParticipantRepository.cs
+- backend/Infrastructure/Repositories/FavoriteRepository.cs
+- backend/Infrastructure/Repositories/MessageRepository.cs
+- backend/Infrastructure/Repositories/NotificationRepository.cs
+- backend/Infrastructure/Repositories/ReportRepository.cs
+- backend/Infrastructure/Repositories/ReviewRepository.cs
+- backend/Infrastructure/Services/AuthService.cs
+- backend/KitobX.slnx
+- backend/WebApi/Controllers/AuthController.cs
+- backend/WebApi/Controllers/AuthorsController.cs
+- backend/WebApi/Controllers/BookAuthorsController.cs
+- backend/WebApi/Controllers/BookImagesController.cs
+- backend/WebApi/Controllers/BookLikesController.cs
+- backend/WebApi/Controllers/BookListingsController.cs
+- backend/WebApi/Controllers/BookViewsController.cs
+- backend/WebApi/Controllers/BooksController.cs
+- backend/WebApi/Controllers/CategoriesController.cs
+- backend/WebApi/Controllers/CommunityController.cs
+- backend/WebApi/Controllers/ConversationParticipantsController.cs
+- backend/WebApi/Controllers/ConversationsController.cs
+- backend/WebApi/Controllers/ExchangeHistoriesController.cs
+- backend/WebApi/Controllers/ExchangeOffersController.cs
+- backend/WebApi/Controllers/ExchangeRequestsController.cs
+- backend/WebApi/Controllers/FavoritesController.cs
+- backend/WebApi/Controllers/GenresController.cs
+- backend/WebApi/Controllers/HandoversController.cs
+- backend/WebApi/Controllers/MessageAttachmentsController.cs
+- backend/WebApi/Controllers/MessagesController.cs
+- backend/WebApi/Controllers/ModerationActionsController.cs
+- backend/WebApi/Controllers/NotificationPreferencesController.cs
+- backend/WebApi/Controllers/NotificationsController.cs
+- backend/WebApi/Controllers/PaymentsController.cs
+- backend/WebApi/Controllers/PromotionPaymentsController.cs
+- backend/WebApi/Controllers/PromotionPlansController.cs
+- backend/WebApi/Controllers/PromotionsController.cs
+- backend/WebApi/Controllers/PurchaseRequestsController.cs
+- backend/WebApi/Controllers/ReportsController.cs
+- backend/WebApi/Controllers/ReviewsController.cs
+- backend/WebApi/Controllers/SaleTransactionsController.cs
+- backend/WebApi/Controllers/UserAddresssController.cs
+- backend/WebApi/Controllers/UserBansController.cs
+- backend/WebApi/Controllers/UserProfilesController.cs
+- backend/WebApi/Controllers/UserRatingsController.cs
+- backend/WebApi/Program.cs
+- backend/WebApi/WebApi.csproj
+- docker-compose.yml
+- frontend/.dockerignore
+- frontend/Dockerfile
+- frontend/nginx.conf
+- frontend/src/AdView.jsx
+- frontend/src/Admin.jsx
+- frontend/src/App.jsx
+- frontend/src/Chat.jsx
+- frontend/src/api.js
+- frontend/src/languages.js
+- frontend/vite.config.js
+
+## Новые файлы (31)
+
+- CHANGE_REPORT.md
+- backend/Application/DTOs/CommunityDtos.cs
+- backend/Application/DTOs/HandoverDtos.cs
+- backend/Application/DTOs/ImageLink.cs
+- backend/Application/DTOs/PaginationFilter.cs
+- backend/Application/Interfaces/Repositories/ICommunityRepository.cs
+- backend/Application/Interfaces/Repositories/IHandoverRepository.cs
+- backend/Application/Interfaces/Services/ICommunityService.cs
+- backend/Application/Interfaces/Services/IHandoverService.cs
+- backend/Application/Interfaces/Services/IMediaService.cs
+- backend/Application/Responses/PagedResponse.cs
+- backend/Application/Services/CommunityService.cs
+- backend/Application/Services/HandoverService.cs
+- backend/Infrastructure/Configurations/UniqueIndexes.cs
+- backend/Infrastructure/Data/CheckDuplicates.sql
+- backend/Infrastructure/Data/Migrations/20261221143232_MarketplaceIndexes.Designer.cs
+- backend/Infrastructure/Data/Migrations/20261221143232_MarketplaceIndexes.cs
+- backend/Infrastructure/Data/Pagination.cs
+- backend/Infrastructure/Jobs/ReminderJob.cs
+- backend/Infrastructure/Repositories/CommunityRepository.cs
+- backend/Infrastructure/Repositories/HandoverRepository.cs
+- backend/Infrastructure/Services/MediaService.cs
+- backend/KitobX.IntegrationTests/ApiTests.cs
+- backend/KitobX.IntegrationTests/KitobX.IntegrationTests.csproj
+- backend/KitobX.UnitTests/ContractTests.cs
+- backend/KitobX.UnitTests/KitobX.UnitTests.csproj
+- backend/WebApi/Middlewares/ExceptionHandlingMiddleware.cs
+- backend/WebApi/Middlewares/RequestLoggingMiddleware.cs
+- backend/WebApi/Middlewares/ResponseFilter.cs
+- backend/WebApi/Properties/launchSettings.json
+- docker-compose.production.yml

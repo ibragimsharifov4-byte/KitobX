@@ -62,7 +62,7 @@ export default function AdView({ ad, photos, favorite, refresh, photo, priceText
       if (likeId) {
         await api('booklikes/' + likeId, null, 'DELETE')
         setLikeId(null)
-        setInfo(i => ({ ...i, likesCount: i.likesCount - 1 }))
+        setInfo(i => ({ ...i, likesCount: Math.max(0, i.likesCount - 1) }))
       } else {
         setLikeId(await api('booklikes', { bookId: ad.bookId }))
         setInfo(i => ({ ...i, likesCount: i.likesCount + 1 }))
@@ -138,6 +138,8 @@ export default function AdView({ ad, photos, favorite, refresh, photo, priceText
 
   let whatsApp = (info.whatsApp || '').replace(/\D/g, '')
   if (whatsApp.length === 9) whatsApp = '992' + whatsApp
+  const digits = (info.phone || '').replace(/\D/g, '')
+  const phone = digits.length === 9 ? '992' + digits : digits
   const mine = token && info.userId === userId()
 
   const viewer = useRef(null)
@@ -201,8 +203,9 @@ export default function AdView({ ad, photos, favorite, refresh, photo, priceText
           <label>{t("Район")}<input name="district" defaultValue={info.district || ''}/></label>
           <label>{t("Статус")}<select name="status" defaultValue={info.status}>{[0,1,3].map(i => <option key={i} value={i}>{statuses[i]}</option>)}</select></label>
           <label>{t("Цена, сомони")}<input name="price" type="number" min="0" step="0.5" defaultValue={info.price ?? 0} required /></label>
-          <label>{t("Телефон")}<input name="phone" defaultValue={info.phone || ''} required /></label>
-          <label>WhatsApp<input name="whatsApp" defaultValue={info.whatsApp || ''} required /></label>
+          <small>{t("Оставьте контакты пустыми, чтобы скрыть их")}</small>
+          <label>{t("Телефон")}<input name="phone" defaultValue={info.phone || ''} /></label>
+          <label>WhatsApp<input name="whatsApp" defaultValue={info.whatsApp || ''} /></label>
           <label>{t("Тип предложения")}<select name="type" defaultValue={info.type ?? 0}><option value="0">{t("Продажа")}</option><option value="1">{t("Обмен")}</option><option value="2">{t("Даром")}</option><option value="3">{t("Продажа и обмен")}</option></select></label>
           <label>{t("Состояние")}<select name="condition" defaultValue={info.condition ?? 1}><option value="0">{t("Новая")}</option><option value="1">{t("Хорошее")}</option><option value="2">{t("Есть следы использования")}</option><option value="3">{t("Повреждена")}</option></select></label>
           {editError && <p className="form-error">{editError}</p>}
@@ -215,6 +218,7 @@ export default function AdView({ ad, photos, favorite, refresh, photo, priceText
           <button className="button button-outline" disabled={!real || sending} onClick={offerExchange}>
             <Repeat />{sending ? t("Отправляем…") : t("Предложить обмен")}
           </button>)}
+        {/^992[0-9]{9}$/.test(phone) && <a className="button button-outline" href={'tel:+' + phone}><Phone />{t("Позвонить продавцу")}</a>}
         {whatsApp && <a className="button button-whatsapp" href={`https://wa.me/${whatsApp}?text=${encodeURIComponent(`Здравствуйте! Меня интересует книга «${ad.title}»`)}`} target="_blank" rel="noreferrer"><Phone />WhatsApp</a>}
         <button className="ad-report" onClick={report}><Flag />{t("Пожаловаться")}</button>
       </>}

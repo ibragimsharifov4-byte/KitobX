@@ -5,3 +5,6 @@ WebApi/wwwroot/uploads
 WebApi/chat-photos
 **/*.protected
 **/.env*
+**/TestResults
+**/*.log
+**/*.user

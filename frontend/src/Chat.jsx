@@ -3,7 +3,7 @@ import { Reader } from './Community.jsx'
 import { t } from './languages.js'
 import { toast } from './Settings.jsx'
 import { useEffect, useRef, useState } from 'react'
-import { api, session } from './api.js'
+import { api, session, authHeaders } from './api.js'
 import Handovers from './Handovers.jsx'
 
 export function userId() {
@@ -72,7 +72,7 @@ function ChatPhoto({ id }) {
   useEffect(() => {
     const controller = new AbortController()
     let url
-    fetch('/api/bookimages/chat/' + id, { headers: { Authorization: 'Bearer ' + session()?.token }, signal: controller.signal })
+    fetch('/api/bookimages/chat/' + id, { headers: authHeaders(session()?.token), signal: controller.signal })
       .then(r => r.ok ? r.blob() : Promise.reject())
       .then(file => { url = URL.createObjectURL(file); setSrc(url) })
       .catch(() => setSrc(null))
@@ -82,7 +82,7 @@ function ChatPhoto({ id }) {
   return <a href={src} target="_blank" rel="noreferrer"><img src={src} alt={t("Фото в чате")}/></a>
 }
 
-export function Chat({ onBack, id, title, info, ads, reload }) {
+export function Chat({ onBack, refresh, id, title, info, ads, reload }) {
   const [messages, setMessages] = useState([])
   const [items, setItems] = useState([])
   const [text, setText] = useState('')
@@ -92,22 +92,68 @@ export function Chat({ onBack, id, title, info, ads, reload }) {
   const fileInput = useRef(null)
   const peer = usePeer(info)
   const [profile, setProfile] = useState(false)
-  const load = async () => {
+  const pendingRead = useRef(0)
+  const lastId = useRef(0)
+  const request = useRef(null)
+  const loading = useRef(false)
+  const older = useRef(false)
+  const scroll = useRef(null)
+  const load = async (before = false) => {
+    const signal = request.current?.signal
+    if (!signal || signal.aborted || loading.current || document.hidden) return
+    loading.current = true
     try {
-      const [data, deals] = await Promise.all([api('messages?ConversationId=' + id), api('handovers')])
-      setMessages(data)
-      setItems(deals)
-      if (!document.hidden && data.some(m => !m.isRead && m.senderId !== userId()))
-        await api('community/read/' + id + '/' + data.at(-1).id, {})
+      const cursor = before ? '&beforeId=' + messages[0].id : lastId.current ? '&afterId=' + lastId.current : ''
+      const page = await api('messages/page?conversationId=' + id + '&pageSize=40' + cursor, null, 'GET', signal)
+      if (signal.aborted) return
+      const data = before || !lastId.current ? page.items.reverse() : page.items
+      if (before || !lastId.current) older.current = page.hasNextPage
+      if (data.length) {
+        const view = box.current
+        if (before) {
+          scroll.current = view.scrollHeight - view.scrollTop
+          setMessages(previous => [...data, ...previous])
+        } else {
+          if (!lastId.current || view.scrollHeight - view.scrollTop - view.clientHeight < 100 || data.at(-1).senderId === userId()) scroll.current = 0
+          lastId.current = data.at(-1).id
+          setMessages(previous => [...previous, ...data])
+        }
+      }
+      if (!before && data.some(m => !m.isRead && m.senderId !== userId())) pendingRead.current = lastId.current
+      if (pendingRead.current) {
+        await api('community/read/' + id + '/' + pendingRead.current, {}, 'POST', signal)
+        pendingRead.current = 0
+        refresh()
+      }
       setError('')
-    } catch { setError(t("Не удалось обновить сообщения. Пробуем снова…")) }
+    } catch {
+      if (!signal.aborted) setError(t("Не удалось обновить сообщения. Пробуем снова…"))
+    } finally { loading.current = false }
+  }
+  const loadDeals = async () => {
+    const signal = request.current?.signal
+    if (!signal || signal.aborted || document.hidden) return
+    try { setItems((await api('handovers/page?conversationId=' + id + '&pageSize=100', null, 'GET', signal)).items) }
+    catch { if (!signal.aborted) setError(t("Не удалось обновить сообщения. Пробуем снова…")) }
   }
   useEffect(() => {
-    load()
-    const timer = setInterval(load, 3000)
-    return () => clearInterval(timer)
+    request.current = new AbortController()
+    const update = () => { load(); loadDeals() }
+    update()
+    const timer = setInterval(() => load(), 3000)
+    const dealsTimer = setInterval(loadDeals, 30000)
+    document.addEventListener('visibilitychange', update)
+    return () => {
+      request.current.abort()
+      clearInterval(timer)
+      clearInterval(dealsTimer)
+      document.removeEventListener('visibilitychange', update)
+    }
   }, [id])
-  useEffect(() => { box.current.scrollTop = box.current.scrollHeight }, [messages.length])
+  useEffect(() => {
+    if (scroll.current !== null) box.current.scrollTop = box.current.scrollHeight - scroll.current
+    scroll.current = null
+  }, [messages.length])
   const send = async file => {
     if (busy || (!file && !text.trim())) return
     setBusy(true)
@@ -136,9 +182,9 @@ export function Chat({ onBack, id, title, info, ads, reload }) {
       </button>
     </header>
     {profile && peer?.personId && <section className="peer-profile"><Reader key={peer.personId} id={peer.personId}/></section>}
-    <Handovers chat={id} items={items} ads={ads} reload={() => Promise.all([load(), reload()])}/>
+    <Handovers chat={id} items={items} ads={ads} reload={() => Promise.all([loadDeals(), reload()])}/>
     {error && <p role="alert">{error}</p>}
-    <div className="chat" ref={box}>
+    <div className="chat" ref={box} onScroll={e => { if (older.current && e.currentTarget.scrollTop < 50) load(true) }}>
       {!messages.length && <div className="chat-topic"><BookOpen size={18}/>{peer?.title || title}</div>}
       {messages.map((m,i) => {
         const mine = m.senderId === userId()
@@ -146,7 +192,7 @@ export function Chat({ onBack, id, title, info, ads, reload }) {
           {(!i || day(messages[i-1].createdAt) !== day(m.createdAt)) && <div className="chat-day">{dateLabel(m.createdAt)}</div>}
           <p className={mine ? 'mine' : ''}>
             {m.type === 1 ? <ChatPhoto id={m.id}/> : m.text}
-            <small>{clock(m.createdAt)}{mine && (m.isRead ? <CheckCheck aria-label={t("· Прочитано")}/> : <Check aria-label={t("· Отправлено")}/>)}</small>
+            <small>{clock(m.createdAt)}{mine && (m.isRead || m.id <= info?.lastReadId ? <CheckCheck aria-label={t("· Прочитано")}/> : <Check aria-label={t("· Отправлено")}/>)}</small>
           </p>
         </div>
       })}
@@ -155,7 +201,7 @@ export function Chat({ onBack, id, title, info, ads, reload }) {
       <button type="button" aria-label={t("Фото")} disabled={busy} onClick={() => fileInput.current.click()}><Paperclip /></button>
       <input hidden ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
         onChange={e => { if(e.target.files[0]) send(e.target.files[0]); e.target.value = '' }}/>
-      <input value={text} disabled={busy} onChange={e => setText(e.target.value)} placeholder={t("Сообщение…")} />
+      <input value={text} maxLength={4000} disabled={busy} onChange={e => setText(e.target.value)} placeholder={t("Сообщение…")} />
       <button type="submit" aria-label={t("Отправить")} disabled={busy || !text.trim()}><Send /></button>
     </form>
   </>

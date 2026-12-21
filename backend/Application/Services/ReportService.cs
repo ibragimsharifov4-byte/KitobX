@@ -8,6 +8,8 @@ namespace Application.Services;
 
 public class ReportService(IReportRepository repository) : IReportService
 {
+    public Task<PagedResponse<ReportDto>> PageAsync(ReportFilter filter, PaginationFilter page, CancellationToken ct) => repository.PageAsync(filter, page, ct);
+
     public async Task<ApiResponse<List<ReportDto>>> GetAllAsync(ReportFilter filter)
     {
         var data = await repository.GetAllAsync(filter);

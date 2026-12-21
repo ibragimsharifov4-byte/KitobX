@@ -28,9 +28,14 @@ public class AuthService(UserManager<AppUser> users, IConfiguration config, Kito
     public async Task<ApiResponse<string>> LoginAsync(LoginDto dto)
     {
         var user = await users.FindByEmailAsync(dto.Email);
-        if (user == null || user.LockoutEnd > DateTimeOffset.UtcNow || !await users.CheckPasswordAsync(user, dto.Password))
-            return ApiResponse<string>.Fail(401, "Wrong email or password");
-
+        var denied = ApiResponse<string>.Fail(401, "Wrong email or password");
+        if (user == null || await users.IsLockedOutAsync(user)) return denied;
+        if (!await users.CheckPasswordAsync(user, dto.Password))
+        {
+            await users.AccessFailedAsync(user);
+            return denied;
+        }
+        await users.ResetAccessFailedCountAsync(user);
         return await IssueToken(user);
     }
 

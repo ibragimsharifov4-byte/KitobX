@@ -29,11 +29,14 @@ public class ConversationParticipantRepository(KitobXDbContext db, CurrentUser u
     public async Task<ConversationParticipant?> AddAsync(ConversationParticipant entity)
     {
         var me = user.Id;
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(23, {entity.ConversationId})");
         if (!user.IsAdmin && !(await db.ConversationParticipants.AnyAsync(p => p.ConversationId == entity.ConversationId && p.UserId == me))) return null;
         if (await db.ConversationParticipants.CountAsync(x => x.ConversationId == entity.ConversationId) >= 2 ||
             await db.ConversationParticipants.AnyAsync(x => x.ConversationId == entity.ConversationId && x.UserId == entity.UserId)) return null;
         db.ConversationParticipants.Add(entity);
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
         return entity;
     }
 

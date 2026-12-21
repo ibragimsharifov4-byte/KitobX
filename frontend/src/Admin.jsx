@@ -103,6 +103,7 @@ function Directory({ entries, busy, run }) {
 
 export default function Admin({ me, ads, books, categories, reload, logout, error }) {
   const [page, setPage] = useState(0)
+  const [number, setNumber] = useState(1)
   const [data, setData] = useState(null)
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState(null)
@@ -113,8 +114,9 @@ export default function Admin({ me, ads, books, categories, reload, logout, erro
   const [genres, setGenres] = useState([])
   const [authors, setAuthors] = useState([])
   const [dark, setDark] = useState(localStorage.getItem('dark') === 'true')
+  const dashboard = 'community/admin/page?pageNumber=' + number + '&search=' + encodeURIComponent(page === 1 ? search : '')
   const load = async () => {
-    const [stats, genres, authors] = await Promise.all([api('community/admin'), api('genres'), api('authors')])
+    const [stats, genres, authors] = await Promise.all([api(dashboard), api('genres'), api('authors')])
     setData(stats)
     setGenres(genres)
     setAuthors(authors)
@@ -128,17 +130,25 @@ export default function Admin({ me, ads, books, categories, reload, logout, erro
   }
   useEffect(() => {
     document.title = 'KitobX · Управление'
-    load().catch(e => setFailure(e.message))
+    const request = new AbortController()
+    const delay = setTimeout(() => api(dashboard, null, 'GET', request.signal).then(setData).catch(e => {
+      if (!request.signal.aborted) setFailure(e.message)
+    }), 260)
     const timer = setInterval(() => {
-      if (!document.hidden) api('community/admin').then(setData).catch(() => setFailure('Не удалось обновить статистику'))
+      if (!document.hidden) api(dashboard).then(setData).catch(() => setFailure('Не удалось обновить статистику'))
     }, 60000)
-    return () => clearInterval(timer)
+    return () => { request.abort(); clearTimeout(delay); clearInterval(timer) }
+  }, [dashboard])
+  useEffect(() => {
+    api('genres').then(setGenres).catch(e => setFailure(e.message))
+    api('authors').then(setAuthors).catch(e => setFailure(e.message))
   }, [])
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
     localStorage.setItem('dark', dark)
   }, [dark])
   const go = i => {
+    setNumber(1)
     setPage(i)
     setSearch('')
     setMessage('')
@@ -161,11 +171,17 @@ export default function Admin({ me, ads, books, categories, reload, logout, erro
     finally { setBusy(false) }
   }
   const select = id => { setSelected(id); setWarning(''); setMessage(''); setFailure('') }
-  const person = data?.users.find(u => u.id === selected)
+  const person = data?.users.find(u => u.id === selected) || data?.reports.find(r => r.userId === selected)?.profile
+  const count = page === 1 ? data?.userPages : data?.reportPages
+  const pager = count > 1 && <div className="actions">
+    <button disabled={number <= 1} onClick={() => setNumber(number-1)}>Назад</button>
+    <span>{number} / {count}</span>
+    <button disabled={number >= count} onClick={() => setNumber(number+1)}>Далее</button>
+  </div>
   const myId = session()?.id
   const admin = data?.users.find(u => u.id === myId)
   const avatarOf = user => user?.avatarUrl ?? (user?.id === myId ? me.avatarUrl : null)
-  const reports = data?.reports.filter(r => !r.status).length
+  const reports = data?.pendingReports
   const users = data?.users.filter(u => matches(u.fullName,search)) || []
   const listings = [...ads].sort((a,b) => b.id-a.id).filter(a => matches(a.title + ' ' + a.city,search))
   const entries = { categories:categories.map(c => ({ ...c, used: books.filter(b => b.categoryId === c.id).length })), genres, authors }
@@ -200,7 +216,7 @@ export default function Admin({ me, ads, books, categories, reload, logout, erro
       {!data && !failure && <p>Загружаем статистику…</p>}
       {data && page === 0 && <>
         <div className="metrics">{[
-          ['Пользователи', data.users.length, 'Всего аккаунтов', 1],
+          ['Пользователи', data.usersCount, 'Всего аккаунтов', 1],
           ['Объявления', data.listings, 'Активных · ' + data.active, 2],
           ['Обмены', data.exchanges, 'Подтверждено обеими сторонами', 5],
           ['Жалобы', reports, 'Ждут решения', 3]
@@ -215,13 +231,14 @@ export default function Admin({ me, ads, books, categories, reload, logout, erro
         </section>
       </>}
       {data && page === 1 && <section className="panel">
-        <input type="search" placeholder="Поиск по имени или фамилии" value={search} onChange={e => setSearch(e.target.value)}/>
-        <small>Найдено · {users.length}</small>
+        <input type="search" placeholder="Поиск по имени или фамилии" value={search} onChange={e => {setNumber(1); setSearch(e.target.value)}}/>
+        <small>Найдено · {data.filteredCount}</small>
         {users.map(u => <button key={u.id} className="admin-line" onClick={() => select(u.id)}>
           <Avatar name={u.fullName} url={avatarOf(u)} />
           <span className="grow">{u.fullName}<small>{u.city || 'Город не указан'} · Объявлений: {u.listings}</small></span>
           <span className={'tag ' + (u.locked ? 'blocked' : '')}>{u.admin ? 'Администратор' : u.locked ? 'Заблокирован' : 'Активен'}</span> ›
         </button>)}
+        {pager}
         {!users.length && <p>Никого не нашли. Попробуй часть имени.</p>}
       </section>}
       {data && page === 2 && <section className="panel">
@@ -230,6 +247,7 @@ export default function Admin({ me, ads, books, categories, reload, logout, erro
         {!listings.length && <p>Объявлений не найдено.</p>}
       </section>}
       {data && page === 3 && <section className="panel">
+        {pager}
         {!data.reports.length && <p>Жалоб пока нет.</p>}
         {data.reports.map(r => <div className="admin-line" key={r.id}>
           <div className="grow"><a href={'/?ad=' + r.bookListingId} target="_blank" rel="noreferrer">{r.title} ↗</a>

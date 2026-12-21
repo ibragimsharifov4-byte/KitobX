@@ -8,6 +8,9 @@ namespace Infrastructure.Repositories;
 
 public class CategoryRepository(KitobXDbContext db) : ICategoryRepository
 {
+    public Task<bool> NameExists(string name, int exceptId) =>
+        db.Categories.AnyAsync(c => c.Id != exceptId && c.Name.Trim().ToLower() == name.ToLower());
+
     public Task<List<Category>> GetAllAsync(CategoryFilter filter)
     {
         var query = db.Categories.AsNoTracking();
@@ -34,5 +37,13 @@ public class CategoryRepository(KitobXDbContext db) : ICategoryRepository
         return true;
     }
 
-    public async Task<bool> DeleteAsync(int id) => await db.Categories.Where(x => x.Id == id).ExecuteDeleteAsync() > 0;
+    public async Task<bool> DeleteAsync(int id)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""SELECT "Id" FROM "Categories" WHERE "Id" = {id} FOR UPDATE""");
+        if (await db.Books.AnyAsync(x => x.CategoryId == id)) return false;
+        var deleted = await db.Categories.Where(x => x.Id == id).ExecuteDeleteAsync();
+        await tx.CommitAsync();
+        return deleted > 0;
+    }
 }

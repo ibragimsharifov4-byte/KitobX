@@ -1,3 +1,4 @@
+using Application.Responses;
 using Application.DTOs;
 using Application.Interfaces.Repositories;
 using Domain.Entities;
@@ -10,7 +11,7 @@ namespace Infrastructure.Repositories;
 
 public class ReportRepository(KitobXDbContext db, CurrentUser user) : IReportRepository
 {
-    public Task<List<Report>> GetAllAsync(ReportFilter filter)
+    private IQueryable<Report> Query(ReportFilter filter)
     {
         var query = db.Reports.AsNoTracking();
         if (filter.ReporterId != null) query = query.Where(x => x.ReporterId == filter.ReporterId);
@@ -18,7 +19,24 @@ public class ReportRepository(KitobXDbContext db, CurrentUser user) : IReportRep
         if (filter.Reason != null) query = query.Where(x => x.Reason == filter.Reason);
         if (!string.IsNullOrWhiteSpace(filter.Comment)) query = query.Where(x => EF.Functions.ILike(x.Comment, $"%{filter.Comment}%"));
         if (filter.Status != null) query = query.Where(x => x.Status == filter.Status);
-        return query.OrderBy(x => x.Id).ToListAsync();
+        return query;
+    }
+
+    public Task<PagedResponse<ReportDto>> PageAsync(ReportFilter filter, PaginationFilter page, CancellationToken ct)
+    {
+        var query = Query(filter);
+        return query.OrderByDescending(x => x.Id).Select(x => new ReportDto { Id = x.Id,
+            ReporterId = x.ReporterId,
+            BookListingId = x.BookListingId,
+            Reason = x.Reason,
+            Comment = x.Comment,
+            Status = x.Status,
+            CreatedAt = x.CreatedAt }).PageAsync(page, ct);
+    }
+
+    public Task<List<Report>> GetAllAsync(ReportFilter filter)
+    {
+        return Query(filter).OrderBy(x => x.Id).ToListAsync();
     }
 
     public Task<Report?> GetByIdAsync(int id) => db.Reports.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);

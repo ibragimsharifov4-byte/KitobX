@@ -8,6 +8,8 @@ namespace Application.Services;
 
 public class ReviewService(IReviewRepository repository) : IReviewService
 {
+    public Task<PagedResponse<ReviewDto>> PageAsync(ReviewFilter filter, PaginationFilter page, CancellationToken ct) => repository.PageAsync(filter, page, ct);
+
     public async Task<ApiResponse<List<ReviewDto>>> GetAllAsync(ReviewFilter filter)
     {
         var data = await repository.GetAllAsync(filter);

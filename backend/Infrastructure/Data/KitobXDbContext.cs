@@ -14,6 +14,7 @@ public class KitobXDbContext(DbContextOptions<KitobXDbContext> options) : Identi
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        builder.ApplyConfigurationsFromAssembly(typeof(KitobXDbContext).Assembly);
         builder.Entity<SiteVisit>().HasKey(x => new { x.Day, x.Visitor });
         builder.Entity<Handover>().HasIndex(x => x.ListingId).IsUnique();
         builder.Entity<Feedback>().HasIndex(x => new { x.HandoverId, x.AuthorId }).IsUnique();

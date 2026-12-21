@@ -8,10 +8,22 @@ using Microsoft.AspNetCore.OutputCaching;
 namespace WebApi.Controllers;
 
 [ApiController]
+[Asp.Versioning.ApiVersion("1.0")]
+[Route("api/v1/[controller]")]
 [Route("api/[controller]")]
 [Authorize]
 public class BooksController(IBookService service, IOutputCacheStore cache) : ControllerBase
 {
+    [AllowAnonymous]
+    [HttpGet("languages")]
+    public Task<ApiResponse<List<string>>> Languages(CancellationToken ct) => service.Languages(ct);
+
+    [AllowAnonymous]
+    [OutputCache(Duration = 60, Tags = new[] { "Book" }, VaryByQueryKeys = new[] { "*" })]
+    [HttpGet("page")]
+    public async Task<ApiResponse<PagedResponse<BookDto>>> Page([FromQuery] BookFilter filter, [FromQuery] PaginationFilter page, CancellationToken ct) =>
+        ApiResponse<PagedResponse<BookDto>>.Ok(await service.PageAsync(filter, page, ct));
+
     [AllowAnonymous]
     [OutputCache(Duration = 60, Tags = new[] { "Book" })]
     [HttpGet]

@@ -1,6 +1,8 @@
 namespace Application.Responses;
 
-public class ApiResponse<T>
+public interface IApiResponse { int StatusCode { get; set; } }
+
+public class ApiResponse<T> : IApiResponse
 {
     public int StatusCode { get; set; }
     public string Message { get; set; } = "";

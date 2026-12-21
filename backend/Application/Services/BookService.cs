@@ -8,6 +8,9 @@ namespace Application.Services;
 
 public class BookService(IBookRepository repository) : IBookService
 {
+    public Task<ApiResponse<List<string>>> Languages(CancellationToken ct) => repository.Languages(ct);
+    public Task<PagedResponse<BookDto>> PageAsync(BookFilter filter, PaginationFilter page, CancellationToken ct) => repository.PageAsync(filter, page, ct);
+
     public async Task<ApiResponse<List<BookDto>>> GetAllAsync(BookFilter filter)
     {
         var data = await repository.GetAllAsync(filter);

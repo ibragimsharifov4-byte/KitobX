@@ -1,0 +1,257 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Identity;
+using Domain.Entities;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Hosting;
+
+public class TestHost : WebApplicationFactory<Program>
+{
+    public const string Password = "QA-only-9!aB";
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Testing");
+        builder.UseSetting("ConnectionStrings:Default", "Host=127.0.0.1;Port=15439;Database=kitobx_tests;Username=postgres;Password=OnlyEphemeralQA53ad");
+        builder.UseSetting("Admin:Email", "admin@example.test");
+        builder.UseSetting("Admin:Password", Password);
+        builder.UseSetting("Jwt:Key", Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"));
+        builder.UseSetting("Jwt:Issuer", "KitobXTests");
+        builder.UseSetting("Jwt:Audience", "KitobXTests");
+        builder.UseSetting("ApplyMigrations", "true");
+    }
+}
+
+public class ApiTests(TestHost host) : IClassFixture<TestHost>
+{
+    static async Task<JsonElement> Data(HttpResponseMessage response)
+    {
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(response.IsSuccessStatusCode && json.GetProperty("statusCode").GetInt32() < 400, json.GetProperty("message").GetString());
+        return json.GetProperty("data");
+    }
+
+    async Task<HttpClient> Login(string? email = null)
+    {
+        var client = host.CreateClient();
+        var password = TestHost.Password;
+        if (email == null)
+        {
+            email = Guid.NewGuid() + "@example.test";
+            await Data(await client.PostAsJsonAsync("/api/auth/register", new { email, password, fullName = "Reader" }));
+        }
+        var token = await Data(await client.PostAsJsonAsync("/api/auth/login", new { email, password }));
+        client.DefaultRequestHeaders.Authorization = new("Bearer", token.GetString());
+        return client;
+    }
+
+    [Fact]
+    public async Task ProfileAndDashboardPermissions()
+    {
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.CreateClient().GetAsync("/api/community/me")).StatusCode);
+        using var reader = await Login();
+        await Data(await reader.GetAsync("/api/community/me"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.GetAsync("/api/community/admin")).StatusCode);
+        using var admin = await Login("admin@example.test");
+        await Data(await admin.GetAsync("/api/community/admin"));
+    }
+
+    [Fact]
+    public async Task RecoveryRejectsInvalidToken()
+    {
+        var res = await host.CreateClient().PostAsJsonAsync("/api/auth/reset-password", new { userId = "missing", code = "invalid", password = TestHost.Password });
+        var json = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(400, json.GetProperty("statusCode").GetInt32());
+    }
+
+    [Fact]
+    public async Task PagingAndVersioning()
+    {
+        using var client = host.CreateClient();
+        var page = await Data(await client.GetAsync("/api/v1/booklistings/page?search=test&sort=popular"));
+        Assert.Equal(20, page.GetProperty("pageSize").GetInt32());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/books/page?pageSize=101")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/swagger/v1/swagger.json")).StatusCode);
+        using var admin = await Login("admin@example.test");
+        await Data(await admin.GetAsync("/api/v1/community/admin/page"));
+        await Data(await admin.GetAsync("/api/v1/community/activity"));
+        await Data(await admin.GetAsync("/api/v1/handovers/page"));
+    }
+
+    [Fact]
+    public async Task BrowserSessionRequiresHeaderAndLogoutClearsCookie()
+    {
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Add("X-KitobX","browser");
+        var result = await Data(await client.PostAsJsonAsync("/api/v1/auth/login", new { email = "admin@example.test", password = TestHost.Password }));
+        Assert.StartsWith("session:", result.GetString());
+        await Data(await client.GetAsync("/api/v1/community/me"));
+        client.DefaultRequestHeaders.Remove("X-KitobX");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/community/me")).StatusCode);
+        client.DefaultRequestHeaders.Add("X-KitobX","browser");
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/auth/logout", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/community/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task LockAndResetInvalidateExistingToken()
+    {
+        using var reader = await Login();
+        using var admin = await Login("admin@example.test");
+        var id = Id(reader);
+        await Data(await admin.PostAsync("/api/community/admin/users/" + id + "/true", null));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await reader.GetAsync("/api/community/me")).StatusCode);
+        await Data(await admin.PostAsync("/api/community/admin/users/" + id + "/false", null));
+        using var scope = host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var person = await users.FindByIdAsync(id);
+        var code = await users.GeneratePasswordResetTokenAsync(person!);
+        var reset = new { userId = id, code, password = "New-Password123!" };
+        await Data(await reader.PostAsJsonAsync("/api/auth/reset-password", reset));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await reader.GetAsync("/api/community/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await reader.PostAsJsonAsync("/api/auth/reset-password", reset)).StatusCode);
+    }
+
+    static string Id(HttpClient client) => new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler()
+        .ReadJwtToken(client.DefaultRequestHeaders.Authorization!.Parameter).Claims.Single(x => x.Type.EndsWith("nameidentifier")).Value;
+
+    static async Task<HttpResponseMessage> Publish(HttpClient client, string title, bool corrupt = false)
+    {
+        var category = (await Data(await client.GetAsync("/api/categories")))[0].GetProperty("id").GetInt32();
+        var genre = (await Data(await client.GetAsync("/api/genres")))[0].GetProperty("id").GetInt32();
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(title), "book.title");
+        form.Add(new StringContent(category.ToString()), "book.categoryId");
+        form.Add(new StringContent(genre.ToString()), "book.genreId");
+        form.Add(new StringContent("Reader"), "book.authorName");
+        form.Add(new StringContent("Dushanbe"), "listing.city");
+        form.Add(new StringContent("12.5"), "listing.price");
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+        form.Add(new ByteArrayContent(png), "photos", "first.png");
+        form.Add(new ByteArrayContent(corrupt ? new byte[15] : png), "photos", "second.png");
+        return await client.PostAsync("/api/v1/bookimages/publish", form);
+    }
+
+    [Fact]
+    public async Task InvalidSecondPhotoLeavesNoBook()
+    {
+        using var owner = await Login();
+        var title = Guid.NewGuid().ToString();
+        Assert.Equal(HttpStatusCode.BadRequest, (await Publish(owner, title, true)).StatusCode);
+        var books = await Data(await owner.GetAsync("/api/books/page?title=" + title));
+        Assert.Equal(0, books.GetProperty("totalRecords").GetInt32());
+    }
+
+    [Fact]
+    public async Task PublishFilterOwnershipLikesAndFavorites()
+    {
+        using var owner = await Login();
+        using var reader = await Login();
+        var title = Guid.NewGuid().ToString();
+        var response = await Publish(owner, title);
+        var id = (await Data(response)).GetInt32();
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var page = await Data(await reader.GetAsync("/api/booklistings/page?search=" + title + "&city=Dushanbe&minPrice=10&maxPrice=13"));
+        var row = Assert.Single(page.GetProperty("items").EnumerateArray());
+        Assert.Equal(2, row.GetProperty("photos").GetArrayLength());
+        var bookId = row.GetProperty("bookId").GetInt32();
+        var url = "/api/booklistings/" + id;
+        var update = new { bookId, city = "Dushanbe", price = 23 };
+        Assert.False((await reader.PutAsJsonAsync(url, update)).IsSuccessStatusCode);
+        await Data(await owner.PutAsJsonAsync(url, update));
+        foreach (var _ in Enumerable.Range(0, 2))
+        {
+            await Data(await reader.PostAsJsonAsync("/api/booklikes", new { bookId }));
+            await Data(await reader.PostAsJsonAsync("/api/favorites", new { bookListingId = id }));
+            await Data(await reader.PostAsync(url + "/view", null));
+        }
+        var detail = await Data(await reader.GetAsync(url));
+        Assert.Equal(1, detail.GetProperty("likesCount").GetInt32());
+        Assert.Equal(1, detail.GetProperty("viewsCount").GetInt32());
+        Assert.Single((await Data(await reader.GetAsync("/api/favorites"))).EnumerateArray());
+    }
+
+    [Fact]
+    public async Task ChatAndConcurrentHandover()
+    {
+        using var owner = await Login();
+        using var reader = await Login();
+        using var stranger = await Login();
+        var listingId = (await Data(await Publish(owner, "Exchange"))).GetInt32();
+        var conversationId = (await Data(await owner.PostAsJsonAsync("/api/conversations", new { title = "Book" }))).GetInt32();
+        await Data(await owner.PostAsJsonAsync("/api/conversationparticipants", new { conversationId, userId = Id(reader) }));
+        var msg = new { conversationId, text = "Test" };
+        var mid = (await Data(await reader.PostAsJsonAsync("/api/messages", msg))).GetInt32();
+        var url = "/api/messages/page?conversationId=" + conversationId;
+        Assert.Equal(0, (await Data(await stranger.GetAsync(url))).GetProperty("totalRecords").GetInt32());
+        Assert.Equal(1, (await Data(await owner.GetAsync(url))).GetProperty("totalRecords").GetInt32());
+        Assert.Equal(0, (await Data(await owner.GetAsync(url + "&afterId=" + mid))).GetProperty("totalRecords").GetInt32());
+        Assert.False((await stranger.PutAsJsonAsync("/api/messages/" + mid, msg)).IsSuccessStatusCode);
+        var deal = new { listingId, conversationId, kind = 0 };
+        async Task<string> Start() => "/api/handovers/" + (await Data(await owner.PostAsJsonAsync("/api/handovers", deal))).GetInt32();
+        var first = await Start();
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsync(first + "/confirm", null)).StatusCode);
+        await Data(await owner.PostAsync(first + "/cancel", null));
+        var second = await Start();
+        var review = new { score = 5, comment = "OK" };
+        Assert.False((await reader.PostAsJsonAsync(second + "/review", review)).IsSuccessStatusCode);
+        var replies = await Task.WhenAll(reader.PostAsync(second + "/confirm", null), reader.PostAsync(second + "/confirm", null));
+        Assert.Single(replies, x => x.IsSuccessStatusCode);
+        Assert.Single(replies, x => x.StatusCode == HttpStatusCode.Conflict);
+        await Data(await reader.PostAsJsonAsync(second + "/review", review));
+        Assert.False((await owner.DeleteAsync("/api/booklistings/" + listingId)).IsSuccessStatusCode);
+    }
+
+    [Fact]
+    public async Task RepeatedLoginFailuresLockAccount()
+    {
+        using var client = await Login();
+        using var scope = host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var person = await users.FindByIdAsync(Id(client));
+        var email = person!.Email;
+        for (int i = 0; i < 5; i++)
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/auth/login", new { email, password = "Invalid" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/auth/login", new { email, password = TestHost.Password })).StatusCode);
+    }
+
+    [Fact]
+    public async Task ExpiredJwtIsRejected()
+    {
+        using var client = await Login();
+        var original = client.DefaultRequestHeaders.Authorization!.Parameter;
+        var jwt = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler();
+        var config = host.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
+        var key = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(System.Text.Encoding.UTF8.GetBytes(config["Jwt:Key"]!));
+        var expired = new System.IdentityModel.Tokens.Jwt.JwtSecurityToken(config["Jwt:Issuer"], config["Jwt:Audience"],
+            jwt.ReadJwtToken(original).Claims.Where(c => c.Type is not ("aud" or "exp" or "iss")),
+            expires: DateTime.UtcNow.AddMinutes(-10), signingCredentials: new Microsoft.IdentityModel.Tokens.SigningCredentials(key, "HS256"));
+        client.DefaultRequestHeaders.Authorization = new("Bearer", jwt.WriteToken(expired));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/community/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task RemindersCanRunTwice()
+    {
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<Infrastructure.Data.KitobXDbContext>();
+        using var owner = await Login();
+        using var reader = await Login();
+        var listingId = (await Data(await Publish(owner, "Reminder"))).GetInt32();
+        var conversationId = (await Data(await owner.PostAsJsonAsync("/api/conversations", new { title = "Reminder" }))).GetInt32();
+        await Data(await owner.PostAsJsonAsync("/api/conversationparticipants", new { conversationId, userId = Id(reader) }));
+        await Data(await owner.PostAsJsonAsync("/api/handovers", new { listingId, conversationId, kind = 0 }));
+        var ownerId = Id(owner);
+        var readerId = Id(reader);
+        var job = new Infrastructure.Jobs.ReminderJob(db);
+        var now = DateTime.UtcNow.AddDays(2);
+        await job.Send(now, default);
+        var reminders = db.Notifications.Where(x => x.Text.StartsWith("Напоминание · "));
+        Assert.Single(reminders, x => x.UserId == readerId);
+        Assert.Single(reminders, x => x.UserId == ownerId);
+        var count = db.Notifications.Count();
+        await job.Send(now, default);
+        Assert.Equal(count, db.Notifications.Count());
+    }
+}

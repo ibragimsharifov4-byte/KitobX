@@ -1,3 +1,5 @@
+using Quartz;
+using Infrastructure.Jobs;
 using Application.Interfaces.Repositories;
 using Application.Interfaces.Services;
 using Application.Services;
@@ -25,6 +27,11 @@ public static class DependencyInjection
         services.AddScoped<IAuthService, AuthService>();
         services.AddHttpContextAccessor();
         services.AddScoped<CurrentUser>();
+        services.AddScoped<IMediaService, MediaService>();
+        services.AddScoped<ICommunityService, CommunityService>();
+        services.AddScoped<ICommunityRepository, CommunityRepository>();
+        services.AddScoped<IHandoverService, HandoverService>();
+        services.AddScoped<IHandoverRepository, HandoverRepository>();
 
         services.AddScoped<IUserProfileRepository, UserProfileRepository>();
         services.AddScoped<IUserProfileService, UserProfileService>();
@@ -91,6 +98,15 @@ public static class DependencyInjection
         services.AddScoped<IPromotionPaymentRepository, PromotionPaymentRepository>();
         services.AddScoped<IPromotionPaymentService, PromotionPaymentService>();
 
+        services.AddQuartz(q =>
+        {
+            var job = new JobKey("reminders");
+            q.AddJob<ReminderJob>(o => o.WithIdentity(job));
+            q.AddTrigger(t => t.ForJob(job).WithIdentity("daily-reminders")
+                .WithCronSchedule("0 0 9 * * ?", x => x.InTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Asia/Dushanbe"))
+                    .WithMisfireHandlingInstructionDoNothing()));
+        });
+        services.AddQuartzHostedService(o => o.WaitForJobsToComplete = true);
         return services;
     }
 }

@@ -1,0 +1,12 @@
+services:
+  db:
+    ports: !reset []
+  api:
+    ports: !reset []
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      BehindTlsProxy: "true"
+      ClientUrl: ${CLIENT_URL:?Set HTTPS CLIENT_URL}
+  client:
+    environment:
+      PUBLIC_SCHEME: https

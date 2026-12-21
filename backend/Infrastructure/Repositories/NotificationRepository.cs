@@ -1,3 +1,4 @@
+using Application.Responses;
 using Application.DTOs;
 using Application.Interfaces.Repositories;
 using Domain.Entities;
@@ -9,7 +10,7 @@ namespace Infrastructure.Repositories;
 
 public class NotificationRepository(KitobXDbContext db, CurrentUser user) : INotificationRepository
 {
-    public Task<List<Notification>> GetAllAsync(NotificationFilter filter)
+    private IQueryable<Notification> Query(NotificationFilter filter)
     {
         var me = user.Id;
         var admin = user.IsAdmin;
@@ -18,7 +19,23 @@ public class NotificationRepository(KitobXDbContext db, CurrentUser user) : INot
         if (!string.IsNullOrWhiteSpace(filter.Text)) query = query.Where(x => EF.Functions.ILike(x.Text, $"%{filter.Text}%"));
         if (filter.Type != null) query = query.Where(x => x.Type == filter.Type);
         if (filter.IsRead != null) query = query.Where(x => x.IsRead == filter.IsRead);
-        return query.OrderBy(x => x.Id).ToListAsync();
+        return query;
+    }
+
+    public Task<PagedResponse<NotificationDto>> PageAsync(NotificationFilter filter, PaginationFilter page, CancellationToken ct)
+    {
+        var query = Query(filter);
+        return query.OrderByDescending(x => x.Id).Select(x => new NotificationDto { Id = x.Id,
+            UserId = x.UserId,
+            Text = x.Text,
+            Type = x.Type,
+            IsRead = x.IsRead,
+            CreatedAt = x.CreatedAt }).PageAsync(page, ct);
+    }
+
+    public Task<List<Notification>> GetAllAsync(NotificationFilter filter)
+    {
+        return Query(filter).OrderBy(x => x.Id).ToListAsync();
     }
 
     public Task<Notification?> GetByIdAsync(int id)

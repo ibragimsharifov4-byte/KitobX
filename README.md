@@ -6,61 +6,71 @@ KitobX — платформа для поиска, продажи, обмена 
 
 Нужны Docker Desktop и Docker Compose.
 
-1. Открой терминал в папке `KitobX`.
-2. Скопируй `.env.example` в `.env`. Заполни `POSTGRES_PASSWORD`, `ADMIN_PASSWORD` (заглавные и строчные буквы, цифры и спецсимвол) и `JWT_KEY` (случайный ключ длиной не менее 32 байт).
-3. Запусти:
+Из каталога KitobX скопируйте .env.example в .env только при первой настройке. Установите POSTGRES_PASSWORD, ADMIN_EMAIL, ADMIN_PASSWORD (разный регистр, цифры и спецсимвол), JWT_KEY (случайный ключ от 32 байт) и CLIENT_URL. Не заменяйте существующие ключи и пароли при обновлении. До запуска на существующей базе прочитайте раздел о миграциях.
 
-```bash
-docker compose up --build
+```powershell
+docker compose config --quiet
+docker compose up -d --build
+docker compose ps
 ```
 
-После сборки:
-- Frontend: http://localhost:3001
-- Swagger API: http://localhost:5001/swagger
-- API: http://localhost:5001/api
-- PostgreSQL: localhost:5433
+В Development откройте [сайт](http://localhost:3001), [Swagger](http://localhost:5001/swagger) или [проверку API и БД](http://localhost:5001/health). PostgreSQL доступен на localhost:5433. Порты меняются в .env. Для остановки используйте `docker compose stop`. Сохраняйте тома БД, загрузок и ключей.
 
-Остановить контейнеры:
+## Локальная разработка
 
-```bash
-docker compose down
-```
+Нужны .NET SDK 10, PostgreSQL 17, Node.js 22 с npm и для миграций dotnet-ef. В двух терминалах начните в KitobX. В первом задайте переменные среды ConnectionStrings__Default (строка Npgsql с локальным портом 5432 или 5433 для Compose), Jwt__Key, Jwt__Issuer, Jwt__Audience, Admin__Email, Admin__Password и ClientUrl=http://localhost:3000. Файл .env читает Compose. Проверьте также локальные настройки Windows ниже.
 
-Остановить и удалить также данные PostgreSQL:
-
-```bash
-docker compose down -v
-```
-
-Внимание: команда `down -v` удаляет том с базой данных.
-
-## Локальный запуск без Docker
-
-### Backend
-
-Скопируй `backend/WebApi/appsettings.example.json` в `backend/WebApi/appsettings.json` и заполни настройки подключения, пароль администратора и ключ JWT. При запуске без Docker используется локальная база PostgreSQL.
-
-```bash
+```powershell
 cd backend
 dotnet restore KitobX.slnx
+dotnet build KitobX.slnx -c Release
 dotnet run --project WebApi
 ```
 
-Локальный API по умолчанию должен быть доступен на `http://localhost:5000` (проверь launchSettings.json).
+Во втором терминале выполните
 
-### Frontend
-
-```bash
+```powershell
 cd frontend
-npm install
+npm ci
+npm run build
 npm run dev
 ```
 
-Vite проксирует `/api` на `http://localhost:5000`.
+Откройте [Vite](http://localhost:3000). API слушает порт 5000. Клиент и API обновляйте вместе. Сохранены старые маршруты /api и добавлены /api/v1.
 
-## Демо-контент
+## Миграции
 
-Если API ещё не содержит книг или объявлений, интерфейс показывает демонстрационные карточки. Они помечены как примеры и не являются реальными предложениями пользователей. Демонстрационные карточки нельзя опубликовать. Свою книгу можно добавить прямо в форме объявления.
+Для новой пустой базы API применяет миграции при первом старте. Отсутствие истории EF считается первым запуском. Не подключайте существующую базу без истории до ручной сверки схемы. Для существующей базы с историей оставьте ApplyMigrations выключенным. Сделайте резервную копию, проверьте её восстановление, остановите запись и выполните backend/Infrastructure/Data/CheckDuplicates.sql на целевой БД. Если есть дубликаты, остановитесь для ручной проверки. Миграция MarketplaceIndexes добавляет уникальные индексы и индекс сообщений, данные автоматически не объединяет.
+
+Сначала проверьте обновление на копии. Из backend при явно заданном подключении к выбранной базе выполните
+
+```powershell
+dotnet ef migrations list --project Infrastructure --startup-project WebApi -- --environment Development
+dotnet ef database update --project Infrastructure --startup-project WebApi -- --environment Development
+```
+
+## Тесты
+
+Из backend запустите отдельную временную PostgreSQL для интеграционных тестов. Порт 15439 и база kitobx_tests зарезервированы для них. Пароль в команде предназначен только для одноразового тестового окружения. При остановке содержимое tmpfs исчезнет. Если контейнер уже запущен, пропустите первую команду.
+
+```powershell
+docker run -d --name kitobx-tests-53ad --tmpfs /var/lib/postgresql/data -p 127.0.0.1:15439:5432 -e POSTGRES_DB=kitobx_tests -e POSTGRES_PASSWORD=OnlyEphemeralQA53ad postgres:17-alpine
+docker exec kitobx-tests-53ad pg_isready -U postgres
+dotnet test KitobX.slnx -c Release
+```
+
+Дождитесь готовности PostgreSQL перед dotnet test. Отдельно без базы можно выполнить `dotnet test KitobX.UnitTests`.
+
+## Production
+
+Задайте реальный HTTPS-адрес CLIENT_URL и отдельные секреты. Настройте внешний TLS-прокси к локальному порту клиента, резервное копирование томов и SMTP. Используйте современный Docker Compose с поддержкой !reset. Из KitobX после проверки миграций выполните
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet
+docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --build
+```
+
+В этом режиме БД и API не публикуют порты на хосте, Swagger выключен. Проверьте вход, загрузку фото и восстановление пароля через свой домен. Планировщик отправляет внутренние напоминания в 09:00 по Душанбе.
 
 ## Восстановление пароля
 

@@ -8,10 +8,17 @@ using Microsoft.AspNetCore.OutputCaching;
 namespace WebApi.Controllers;
 
 [ApiController]
+[Asp.Versioning.ApiVersion("1.0")]
+[Route("api/v1/[controller]")]
 [Route("api/[controller]")]
 [Authorize]
 public class ReportsController(IReportService service) : ControllerBase
 {
+    [Authorize(Roles = "Admin")]
+    [HttpGet("page")]
+    public async Task<ApiResponse<PagedResponse<ReportDto>>> Page([FromQuery] ReportFilter filter, [FromQuery] PaginationFilter page, CancellationToken ct) =>
+        ApiResponse<PagedResponse<ReportDto>>.Ok(await service.PageAsync(filter, page, ct));
+
     [Authorize(Roles = "Admin")]
     [HttpGet]
     public Task<ApiResponse<List<ReportDto>>> GetAll([FromQuery] ReportFilter filter) => service.GetAllAsync(filter);

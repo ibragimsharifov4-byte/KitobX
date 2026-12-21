@@ -17,7 +17,7 @@ namespace Infrastructure.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.0")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -187,7 +187,8 @@ namespace Infrastructure.Data.Migrations
 
                     b.HasIndex("AuthorId");
 
-                    b.HasIndex("BookId");
+                    b.HasIndex("BookId", "AuthorId")
+                        .IsUnique();
 
                     b.ToTable("BookAuthors");
                 });
@@ -239,7 +240,8 @@ namespace Infrastructure.Data.Migrations
 
                     b.HasIndex("BookId");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("UserId", "BookId")
+                        .IsUnique();
 
                     b.ToTable("BookLikes");
                 });
@@ -393,9 +395,10 @@ namespace Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ConversationId");
-
                     b.HasIndex("UserId");
+
+                    b.HasIndex("ConversationId", "UserId")
+                        .IsUnique();
 
                     b.ToTable("ConversationParticipants");
                 });
@@ -510,7 +513,8 @@ namespace Infrastructure.Data.Migrations
 
                     b.HasIndex("BookListingId");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("UserId", "BookListingId")
+                        .IsUnique();
 
                     b.ToTable("Favorites");
                 });
@@ -648,9 +652,9 @@ namespace Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ConversationId");
-
                     b.HasIndex("SenderId");
+
+                    b.HasIndex("ConversationId", "Id");
 
                     b.ToTable("Messages");
                 });
@@ -1130,7 +1134,8 @@ namespace Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("UserId")
+                        .IsUnique();
 
                     b.ToTable("UserProfiles");
                 });
@@ -1159,9 +1164,10 @@ namespace Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("RaterId");
-
                     b.HasIndex("UserId");
+
+                    b.HasIndex("RaterId", "UserId")
+                        .IsUnique();
 
                     b.ToTable("UserRatings");
                 });
