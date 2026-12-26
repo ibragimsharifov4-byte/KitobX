@@ -25,7 +25,7 @@ var config = builder.Configuration;
 if (builder.Environment.IsEnvironment("Testing"))
 {
     var test = new Npgsql.NpgsqlConnectionStringBuilder(config.GetConnectionString("Default"));
-    if (test.Host != "127.0.0.1" || test.Port != 15439 || test.Database != "kitobx_tests")
+    if (test.Host is not ("127.0.0.1" or "localhost") || test.Port == 5432 || test.Database != "kitobx_tests")
         throw new InvalidOperationException("Tests require isolated PostgreSQL.");
 }
 if (OperatingSystem.IsWindows() && builder.Environment.IsDevelopment())
@@ -40,6 +40,7 @@ foreach (var key in new[] { "ConnectionStrings:Default", "Jwt:Issuer", "Jwt:Audi
 if (Encoding.UTF8.GetByteCount(config["Jwt:Key"]!) < 32) throw new InvalidOperationException("JWT key too short");
 builder.Host.UseSerilog((_, log) => log.MinimumLevel.Override("Microsoft", Serilog.Events.LogEventLevel.Fatal).WriteTo.Console());
 builder.Services.AddInfrastructure(config);
+builder.Services.AddSignalR();
 builder.Services.AddControllers(o => o.Filters.Add<ResponseFilter>()).ConfigureApiBehaviorOptions(o =>
     o.InvalidModelStateResponseFactory = action => new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(
         ApiResponse<object>.Fail(400, builder.Environment.IsEnvironment("Testing") ? string.Join(", ", action.ModelState.Where(p => p.Value?.Errors.Count > 0).Select(p => p.Key)) : "Проверь поля формы")));
@@ -111,6 +112,9 @@ builder.Services.AddSwaggerGen(o =>
     });
 });
 
+builder.Services.AddSingleton<ReferenceCache>();
+builder.Services.AddSingleton<EventWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<EventWorker>());
 var app = builder.Build();
 if (OperatingSystem.IsWindows() && args.Contains("--configure-mail"))
 {
@@ -134,6 +138,8 @@ using (var scope = app.Services.CreateScope())
         "Иностранные языки", "Программирование", "Кулинария", "Путешествия",
         "Спорт", "Комиксы и манга", "Подготовка к экзаменам"
     };
+    if ((await db.Database.GetPendingMigrationsAsync()).Any())
+        throw new InvalidOperationException("Pending KitobX migrations. Back up and update the database before starting the API.");
     if (firstRun && !await db.Categories.AnyAsync())
         foreach (var name in defaultCategories)
             db.Categories.Add(new Category { Name = name });
@@ -178,6 +184,7 @@ if (app.Environment.IsProduction() && config.GetValue<bool>("BehindTlsProxy"))
         await next();
     });
 }
+app.Use((ctx, next) => { ctx.Response.Headers["X-Trace-Id"] = ctx.TraceIdentifier; return next(); });
 app.UseMiddleware<RequestLoggingMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 if (!app.Environment.IsProduction())
@@ -218,6 +225,11 @@ app.UseAuthorization();
 app.UseOutputCache();
 app.MapGet("/health", async (KitobXDbContext db, CancellationToken ct) =>
     await db.Database.CanConnectAsync(ct) ? Results.Ok() : Results.StatusCode(503));
+app.MapHub<WebApi.Hubs.ChatHub>("/api/live", options => options.CloseOnAuthenticationExpiration = true);
+app.MapGet("/health/ready", async (KitobXDbContext db, ReferenceCache cache, EventWorker worker, CancellationToken ct) =>
+    await db.Database.CanConnectAsync(ct) && cache.Ready && (config["Broker:Host"] == null || worker.Connected)
+        ? Results.Ok() : Results.StatusCode(503));
+app.MapGet("/health/live", () => Results.Ok());
 app.MapControllers();
 app.Run();
 

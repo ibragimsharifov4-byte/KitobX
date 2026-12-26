@@ -2,7 +2,7 @@
   <Project Path="Domain/Domain.csproj" />
   <Project Path="Application/Application.csproj" />
   <Project Path="Infrastructure/Infrastructure.csproj" />
-  <Project Path="KitobX.IntegrationTests/KitobX.IntegrationTests.csproj" />
-  <Project Path="KitobX.UnitTests/KitobX.UnitTests.csproj" />
+  <Project Path="Application/Tests/Integration/KitobX.IntegrationTests.csproj" />
+  <Project Path="Application/Tests/Unit/KitobX.UnitTests.csproj" />
   <Project Path="WebApi/WebApi.csproj" />
 </Solution>

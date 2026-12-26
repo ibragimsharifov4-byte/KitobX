@@ -37,7 +37,7 @@ export async function api(url, body, method, signal) {
   const token = url.startsWith('auth/') ? null : session()?.token
   const isFile = body instanceof FormData
   const headers = isFile ? {} : { 'Content-Type': 'application/json' }
-  if (token || url === 'auth/login' || url === 'auth/logout') Object.assign(headers, authHeaders(token))
+  if (token || url === 'auth/login' || url === 'auth/refresh' || url === 'auth/logout') Object.assign(headers, authHeaders(token))
   let res
   try {
     res = await fetch('/api/v1/' + url, { method: method || (body ? 'POST' : 'GET'), headers, signal, keepalive: url === 'auth/logout', body: isFile ? body : body && JSON.stringify(body) })

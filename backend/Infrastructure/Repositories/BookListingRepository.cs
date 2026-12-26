@@ -36,8 +36,9 @@ public class BookListingRepository(KitobXDbContext db, CurrentUser user) : IBook
             db.BookAuthors.Any(b => b.BookId == x.BookId && EF.Functions.ILike(b.Author.FullName, "%" + filter.Author + "%")));
         if (filter.Search != null)
         {
+            var needle = filter.Search.Trim();
             var term = "%" + filter.Search.Trim() + "%";
-            query = query.Where(x => EF.Functions.ILike(x.Book.Title, term) || EF.Functions.ILike(x.Book.AuthorName, term) ||
+            query = query.Where(x => x.Book.Isbn == needle || EF.Functions.TrigramsAreSimilar(x.Book.Title, needle) || EF.Functions.TrigramsAreSimilar(x.Book.AuthorName, needle) || EF.Functions.ILike(x.Book.Title, term) || EF.Functions.ILike(x.Book.AuthorName, term) ||
                 db.BookAuthors.Any(b => b.BookId == x.BookId && EF.Functions.ILike(b.Author.FullName, term)));
         }
         return query;
@@ -46,7 +47,19 @@ public class BookListingRepository(KitobXDbContext db, CurrentUser user) : IBook
     public Task<PagedResponse<BookListingDto>> PageAsync(BookListingFilter filter, PaginationFilter page, CancellationToken ct)
     {
         var query = Query(filter);
+        var me = user.Id;
+        var seen = db.BookViews.Where(v => v.UserId == me);
+        if (filter.Sort == "history") query = query.Where(x => me != "" && seen.Any(v => v.BookId == x.BookId));
+        if (filter.Sort == "personal")
+            query = query.Where(x => me != "" && x.UserId != me && x.Status == ListingStatus.Active &&
+                !db.Reservations.Any(r => r.ListingId == x.Id && r.ClosedAt == null && r.ExpiresAt > DateTime.UtcNow));
         return (filter.Sort switch {
+            "history" => query.OrderByDescending(x => seen.Where(v => v.BookId == x.BookId).Max(v => v.CreatedAt)).ThenByDescending(x => x.Id),
+            "personal" => query.OrderByDescending(x =>
+                (db.Favorites.Any(f => f.UserId == me && f.BookListing.Book.GenreId == x.Book.GenreId) ? 4 : 0) +
+                (seen.Any(v => v.Book.GenreId == x.Book.GenreId) ? 2 : 0) +
+                (db.UserProfiles.Any(p => p.UserId == me && p.City != "" && p.City == x.City) ? 1 : 0))
+                .ThenByDescending(x => x.ViewsCount).ThenByDescending(x => x.Id),
             "low" => query.OrderBy(x => x.Price).ThenByDescending(x => x.Id),
             "high" => query.OrderByDescending(x => x.Price).ThenByDescending(x => x.Id),
             "popular" => query.OrderByDescending(x => x.ViewsCount).ThenByDescending(x => x.Id),
@@ -115,6 +128,8 @@ public class BookListingRepository(KitobXDbContext db, CurrentUser user) : IBook
         if (!await db.BookListings.Where(x => x.UserId == me).AnyAsync(x => x.Id == entity.Id)) return false;
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(21, {entity.Id})");
+        if (await db.BookListings.AnyAsync(x => x.Id == entity.Id && x.Status == ListingStatus.Exchanged)) return false;
+        if (await db.Reservations.AnyAsync(x => x.ListingId == entity.Id && x.ClosedAt == null && x.ExpiresAt > DateTime.UtcNow)) return false;
         if (entity.Status is not (ListingStatus.Active or ListingStatus.Reserved or ListingStatus.Closed) ||
             await db.Handovers.AnyAsync(h => h.ListingId == entity.Id)) return false;
         db.BookListings.Update(entity);
@@ -127,14 +142,29 @@ public class BookListingRepository(KitobXDbContext db, CurrentUser user) : IBook
         return true;
     }
 
-    public async Task<bool> AddViewAsync(int id) =>
-        await Visible().Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.ViewsCount, x => x.ViewsCount + 1)) > 0;
+    public async Task<bool> AddViewAsync(int id)
+    {
+        var listing = Visible().Where(x => x.Id == id);
+        if (await listing.ExecuteUpdateAsync(s => s.SetProperty(x => x.ViewsCount, x => x.ViewsCount + 1)) == 0) return false;
+        if (user.Id != "")
+        {
+            var bookId = await listing.Select(x => x.BookId).FirstOrDefaultAsync();
+            if (bookId != 0)
+            {
+                db.BookViews.Add(new BookView { BookId = bookId, UserId = user.Id });
+                await db.SaveChangesAsync();
+            }
+        }
+        return true;
+    }
 
     public async Task<bool> DeleteAsync(int id)
     {
         var me = user.Id;
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(21, {id})");
+        if (await db.BookListings.AnyAsync(x => x.Id == id && x.Status == ListingStatus.Exchanged)) return false;
+        if (await db.Reservations.AnyAsync(x => x.ListingId == id && x.ClosedAt == null && x.ExpiresAt > DateTime.UtcNow)) return false;
         if (await db.Handovers.AnyAsync(x => x.ListingId == id)) return false;
         var count = await db.BookListings.Where(x => x.UserId == me && x.Id == id).ExecuteDeleteAsync();
         await tx.CommitAsync();

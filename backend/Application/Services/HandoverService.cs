@@ -8,7 +8,7 @@ public class HandoverService(IHandoverRepository repository) : IHandoverService
 {
     public Task<ApiResponse<object>> History(PaginationFilter? page, CancellationToken ct, int? conversationId) => repository.History(page, ct, conversationId);
     public Task<ApiResponse<int>> Start(StartDto data) => repository.Start(data);
-    public Task<ApiResponse<bool>> Reply(int id, bool confirm) => repository.Reply(id, confirm);
+    public Task<ApiResponse<bool>> Reply(int id, bool confirm, int? offeredId) => repository.Reply(id, confirm, offeredId);
     public Task<ApiResponse<bool>> Review(int id, RatingDto data)
     {
         if (data.Score is < 1 or > 5 || data.Comment.Length > 500)

@@ -12,12 +12,12 @@ namespace WebApi.Controllers;
 [Route("api/v1/[controller]")]
 [Route("api/[controller]")]
 [Authorize]
-public class GenresController(IGenreService service, IOutputCacheStore cache) : ControllerBase
+public class GenresController(IGenreService service, IOutputCacheStore cache, ReferenceCache shared) : ControllerBase
 {
     [AllowAnonymous]
     [OutputCache(Duration = 60, Tags = new[] { "Genre" })]
     [HttpGet]
-    public Task<ApiResponse<List<GenreDto>>> GetAll([FromQuery] GenreFilter filter) => service.GetAllAsync(filter);
+    public Task<ApiResponse<List<GenreDto>>> GetAll([FromQuery] GenreFilter filter) => Request.Query.Count > 0 ? service.GetAllAsync(filter) : shared.Read("kitobx:Genres", () => service.GetAllAsync(filter));
 
     [AllowAnonymous]
     [OutputCache(Duration = 60, Tags = new[] { "Genre" })]
@@ -29,6 +29,7 @@ public class GenresController(IGenreService service, IOutputCacheStore cache) : 
     public async Task<ApiResponse<int>> Create(CreateGenreDto dto)
     {
         var response = await service.CreateAsync(dto);
+        await shared.Clear("kitobx:Genres");
         await cache.EvictByTagAsync("Genre", default);
         return response;
     }
@@ -38,6 +39,7 @@ public class GenresController(IGenreService service, IOutputCacheStore cache) : 
     public async Task<ApiResponse<bool>> Update(int id, CreateGenreDto dto)
     {
         var response = await service.UpdateAsync(id, dto);
+        await shared.Clear("kitobx:Genres");
         await cache.EvictByTagAsync("Genre", default);
         return response;
     }
@@ -47,6 +49,7 @@ public class GenresController(IGenreService service, IOutputCacheStore cache) : 
     public async Task<ApiResponse<bool>> Delete(int id)
     {
         var response = await service.DeleteAsync(id);
+        await shared.Clear("kitobx:Genres");
         await cache.EvictByTagAsync("Genre", default);
         return response;
     }

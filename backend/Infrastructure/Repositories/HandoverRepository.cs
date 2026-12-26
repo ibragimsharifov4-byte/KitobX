@@ -36,6 +36,13 @@ public class HandoverRepository(KitobXDbContext db, CurrentUser user, IOutputCac
         var other = ids.First(x => x != me);
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(21, {data.ListingId})");
+        var hold = await db.Reservations.SingleOrDefaultAsync(x => x.ListingId == data.ListingId && x.ClosedAt == null && x.ExpiresAt > DateTime.UtcNow);
+        if (hold != null)
+        {
+            if (hold.BuyerId != other) return ApiResponse<int>.Fail(409, "Книга забронирована");
+            hold.ClosedAt = DateTime.UtcNow;
+            hold.Reason = "handover";
+        }
         var ad = await db.BookListings.Include(x => x.Book).FirstOrDefaultAsync(x => x.Id == data.ListingId && x.UserId == me);
         if (ad == null || ad.Status > ListingStatus.Reserved || await db.Handovers.AnyAsync(x => x.ListingId == data.ListingId))
             return ApiResponse<int>.Fail(409, "Объявление недоступно или уже ожидает подтверждения");
@@ -54,11 +61,12 @@ public class HandoverRepository(KitobXDbContext db, CurrentUser user, IOutputCac
         return ApiResponse<int>.Ok(item.Id);
     }
 
-    public async Task<ApiResponse<bool>> Reply(int id, bool confirm)
+    public async Task<ApiResponse<bool>> Reply(int id, bool confirm, int? offeredId)
     {
         await using var tx = await db.Database.BeginTransactionAsync();
         var listing = await Mine.Where(x => x.Id == id).Select(x => x.ListingId).FirstOrDefaultAsync();
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(21, {listing})");
+        foreach (var key in new[] { listing, offeredId ?? listing }.Distinct().Order())
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(21, {key})");
         var item = await Mine.FirstOrDefaultAsync(x => x.Id == id && x.ConfirmedAt == null);
         if (item == null || (confirm && item.ReaderId != user.Id))
             return ApiResponse<bool>.Fail(409, "Подтверждение недоступно");
@@ -66,9 +74,36 @@ public class HandoverRepository(KitobXDbContext db, CurrentUser user, IOutputCac
         if (confirm)
         {
             if (ad == null || ad.Status != ListingStatus.Reserved) return ApiResponse<bool>.Fail(409, "Объявление недоступно");
+            if (offeredId is int second)
+            {
+                if (item.Kind != ListingType.Exchange || second == listing)
+                    return ApiResponse<bool>.Fail(400, "Нужна другая книга для обмена");
+                var offered = await db.BookListings.Include(x => x.Book).SingleOrDefaultAsync(x => x.Id == second &&
+                    x.UserId == item.ReaderId && x.Status == ListingStatus.Active &&
+                    (x.Type == ListingType.Exchange || x.Type == ListingType.SaleAndExchange));
+                var consent = await db.Reservations.SingleOrDefaultAsync(x => x.ListingId == second &&
+                    x.BuyerId == item.OwnerId && x.ClosedAt == null && x.ExpiresAt > DateTime.UtcNow);
+                if (offered == null || consent == null || await db.Handovers.AnyAsync(x => x.ListingId == second))
+                    return ApiResponse<bool>.Fail(409, "Собеседник должен забронировать вторую книгу");
+                consent.Reason = "handover";
+                consent.ClosedAt = DateTime.UtcNow;
+                offered.Status = ListingStatus.Exchanged;
+                item.Title += " ↔ " + offered.Book.Title;
+                await db.PurchaseRequests.Where(x => x.BookListingId == second &&
+                    (x.Status == PurchaseStatus.Pending || x.Status == PurchaseStatus.Accepted))
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, PurchaseStatus.Rejected));
+                await db.ExchangeRequests.Where(x => x.BookListingId == second &&
+                    (x.Status == ExchangeStatus.Pending || x.Status == ExchangeStatus.Accepted))
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, x => x.RequesterId == item.OwnerId
+                        ? ExchangeStatus.Completed : ExchangeStatus.Rejected));
+            }
             item.ConfirmedAt = DateTime.UtcNow;
             ad.Status = item.Kind == ListingType.Exchange ? ListingStatus.Exchanged :
                 item.Kind == ListingType.Free ? ListingStatus.Gifted : ListingStatus.Sold;
+            await db.PurchaseRequests.Where(x => x.BookListingId == listing &&
+                (x.Status == PurchaseStatus.Pending || x.Status == PurchaseStatus.Accepted))
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, x => x.BuyerId == item.ReaderId && item.Kind == ListingType.Sale
+                    ? PurchaseStatus.Accepted : PurchaseStatus.Rejected));
             if (item.Kind == ListingType.Exchange)
                 await db.ExchangeRequests.Where(x => x.BookListingId == listing && x.RequesterId == item.ReaderId && x.Status == ExchangeStatus.Accepted)
                     .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, ExchangeStatus.Completed));

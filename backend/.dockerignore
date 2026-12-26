@@ -8,3 +8,5 @@ WebApi/chat-photos
 **/TestResults
 **/*.log
 **/*.user
+
+Application/Tests

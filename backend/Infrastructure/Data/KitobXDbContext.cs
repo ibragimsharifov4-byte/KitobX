@@ -6,6 +6,7 @@ namespace Infrastructure.Data;
 
 public class KitobXDbContext(DbContextOptions<KitobXDbContext> options) : IdentityDbContext<AppUser>(options)
 {
+    public DbSet<Reservation> Reservations => Set<Reservation>();
     public DbSet<SiteVisit> SiteVisits { get; set; }
     public DbSet<Handover> Handovers { get; set; }
     public DbSet<Feedback> Feedbacks { get; set; }

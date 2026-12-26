@@ -1,3 +1,4 @@
+import { X as CloseIcon } from 'lucide-react'
 import '@fontsource-variable/inter/wght.css'
 import { MapPin, Tag, Repeat } from 'lucide-react'
 import { Recovery } from './Access.jsx'
@@ -49,7 +50,7 @@ function Modal({ onClose, full, wide, children }) {
     return () => dialog.removeEventListener('cancel', closeOnEscape)
   }, [])
   return <dialog ref={ref} className={wide ? 'screen full wide' : full ? 'screen full' : 'screen'}>
-    <button className="modal-close" type="button" onClick={onClose} aria-label={t("Закрыть")}>×</button>
+    <button className="modal-close" type="button" onClick={onClose} aria-label={t("Закрыть")}><CloseIcon size={20} strokeWidth={3} aria-hidden="true" /></button>
     {children}
   </dialog>
 }
@@ -134,6 +135,13 @@ export default function App() {
   const [modal, setModal] = useState(() => adminPage && !session() ? 'login' : null)
   useEffect(() => {
     const openReset = () => {
+      if (location.hash.startsWith('#confirm=')) {
+        const params = new URLSearchParams(location.hash.slice(1))
+        history.replaceState(null, '', location.pathname)
+        api('auth/confirm-email', { userId:params.get('confirm'), code:params.get('code') })
+          .then(() => toast(t('Почта подтверждена'))).catch(e => toast(e.message))
+        return
+      }
       if (!location.hash.startsWith('#reset=')) return
       const hash = new URLSearchParams(location.hash.slice(1))
       history.replaceState(null, '', location.pathname)
@@ -301,8 +309,19 @@ export default function App() {
     }
     window.addEventListener('logout', sync)
     window.addEventListener('storage', sync)
+    const renewal = token?.startsWith('session:') && setTimeout(async () => {
+      if (localStorage.getItem('token') !== token) return
+      try {
+        const fresh = await api('auth/refresh', {})
+        if (localStorage.getItem('token') === token) {
+          localStorage.setItem('token', fresh)
+          sync()
+        }
+      } catch { sync() }
+    }, Math.max(0, (session()?.expires || 0) - Date.now() - 60000))
     const timer = token && setTimeout(sync, Math.max(0, (session()?.expires || 0) - Date.now() + 50))
     return () => {
+      clearTimeout(renewal)
       clearTimeout(timer)
       window.removeEventListener('logout', sync)
       window.removeEventListener('storage', sync)
@@ -442,7 +461,7 @@ export default function App() {
             <select aria-label={t("Жанр")} value={more.genre || ''} onChange={updateFilter(setMore,'genre')}><option value="">{t("Все жанры")}</option>{genres.map(g => <option key={g.id} value={g.id}>{t(g.name)}</option>)}</select>
             <select aria-label={t("Сортировка")} value={more.sort || 'date'} onChange={updateFilter(setMore,'sort')}>
               <option value="date">{t("Сначала новые")}</option><option value="low">{t("Сначала дешевле")}</option>
-              <option value="high">{t("Сначала дороже")}</option><option value="popular">{t("По популярности")}</option>
+              <option value="high">{t("Сначала дороже")}</option>{token && <><option value="personal">{t("Для меня")}</option><option value="history">{t("История просмотров")}</option></>}<option value="popular">{t("По популярности")}</option>
             </select>
             <input placeholder={t("Район")} value={more.district || ''} onChange={updateFilter(setMore,'district')}/>
             <button onClick={() => { setMore({}); setFilter({ Title:'', CategoryId:'' }); setAdFilter({ City:'', Type:'' }) }}>{t("Сбросить фильтры")}</button>

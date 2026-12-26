@@ -32,11 +32,15 @@ public class PurchaseRequestRepository(KitobXDbContext db, CurrentUser user) : I
     public async Task<PurchaseRequest?> AddAsync(PurchaseRequest entity)
     {
         var me = user.Id;
-        if (!user.IsAdmin || entity.BuyerId == "") entity.BuyerId = user.Id;
-        if (!user.IsAdmin) entity.Status = PurchaseStatus.Pending;
-        if (!user.IsAdmin && !(await db.BookListings.AnyAsync(l => l.Id == entity.BookListingId && l.UserId != me))) return null;
+        entity.BuyerId = me;
+        entity.Status = PurchaseStatus.Pending;
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(21, {entity.BookListingId})");
+        if (!await db.BookListings.AnyAsync(l => l.Id == entity.BookListingId && l.UserId != me && l.Status == ListingStatus.Active)
+            || await db.Reservations.AnyAsync(x => x.ListingId == entity.BookListingId && x.BuyerId != me && x.ClosedAt == null && x.ExpiresAt > DateTime.UtcNow)) return null;
         db.PurchaseRequests.Add(entity);
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
         return entity;
     }
 
@@ -44,20 +48,28 @@ public class PurchaseRequestRepository(KitobXDbContext db, CurrentUser user) : I
     {
         var me = user.Id;
         var admin = user.IsAdmin;
-        if (!await db.PurchaseRequests.Where(x => admin || x.BookListing.UserId == me).AnyAsync(x => x.Id == entity.Id)) return false;
-        db.PurchaseRequests.Update(entity);
-        db.Entry(entity).Property(x => x.CreatedAt).IsModified = false;
-        db.Entry(entity).Property(x => x.BuyerId).IsModified = false;
-        db.Entry(entity).Property(x => x.BookListingId).IsModified = false;
-        db.Entry(entity).Property(x => x.Comment).IsModified = false;
-        await db.SaveChangesAsync();
-        return true;
+        if (entity.Status is not (PurchaseStatus.Accepted or PurchaseStatus.Rejected or PurchaseStatus.Cancelled)) return false;
+        var request = await db.PurchaseRequests.AsNoTracking().SingleOrDefaultAsync(x => x.Id == entity.Id);
+        if (request == null) return false;
+        var id = request.BookListingId;
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(21, {id})");
+        var listing = await db.BookListings.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id);
+        if (listing == null || listing.Status != ListingStatus.Active) return false;
+        if (!admin && (entity.Status == PurchaseStatus.Cancelled ? request.BuyerId != me : listing.UserId != me)) return false;
+        if (entity.Status == PurchaseStatus.Accepted &&
+            (await db.Reservations.AnyAsync(x => x.ListingId == id && x.BuyerId != request.BuyerId && x.ClosedAt == null && x.ExpiresAt > DateTime.UtcNow)
+            || await db.PurchaseRequests.AnyAsync(x => x.BookListingId == id && x.Status == PurchaseStatus.Accepted))) return false;
+        var changed = await db.PurchaseRequests.Where(x => x.Id == entity.Id && x.Status == PurchaseStatus.Pending)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, entity.Status));
+        await tx.CommitAsync();
+        return changed == 1;
     }
 
     public async Task<bool> DeleteAsync(int id)
     {
         var me = user.Id;
         var admin = user.IsAdmin;
-        return await db.PurchaseRequests.Where(x => admin || x.BuyerId == me).Where(x => x.Id == id).ExecuteDeleteAsync() > 0;
+        return await db.PurchaseRequests.Where(x => admin || x.BuyerId == me).Where(x => x.Id == id && x.Status == PurchaseStatus.Pending).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, PurchaseStatus.Cancelled)) > 0;
     }
 }

@@ -15,7 +15,26 @@ public class AuthController(IAuthService service, PasswordMail mail) : Controlle
 {
     [EnableRateLimiting("registration")]
     [HttpPost("register")]
-    public Task<ApiResponse<string>> Register(RegisterDto dto) => service.RegisterAsync(dto);
+    public async Task<ApiResponse<string>> Register(RegisterDto dto)
+    {
+        var result = await service.RegisterAsync(dto);
+        if (result.StatusCode < 300 && mail.Ready) mail.Enqueue(dto.Email, true);
+        return result;
+    }
+
+    public record Confirmation(string UserId, string Code);
+
+    [EnableRateLimiting("recovery")]
+    [HttpPost("confirm-email")]
+    public Task<ApiResponse<bool>> Confirm(Confirmation input) => service.ConfirmEmailAsync(input.UserId, input.Code);
+
+    [EnableRateLimiting("login")]
+    [HttpPost("refresh")]
+    public async Task<ApiResponse<string>> Refresh()
+    {
+        if (Request.Headers["X-KitobX"] != "browser") return ApiResponse<string>.Fail(401, "Войди снова");
+        return await Browser(await service.RefreshAsync(Request.Cookies["kitobx-refresh"], false));
+    }
 
     [EnableRateLimiting("login")]
     [HttpPost("login")]
@@ -23,6 +42,16 @@ public class AuthController(IAuthService service, PasswordMail mail) : Controlle
     {
         var result = await service.LoginAsync(dto);
         if (result.Data == null || Request.Headers["X-KitobX"] != "browser") return result;
+        await service.RefreshAsync(Request.Cookies["kitobx-refresh"], true);
+        return await Browser(result);
+    }
+
+    private async Task<ApiResponse<string>> Browser(ApiResponse<string> result)
+    {
+        if (result.Data == null) return result;
+        Response.Cookies.Append("kitobx-refresh", (await service.StartRefreshAsync(result.Data))!, new CookieOptions {
+            Path = "/api", HttpOnly = true, Secure = Request.IsHttps, SameSite = SameSiteMode.Strict, Expires = DateTimeOffset.UtcNow.AddDays(7)
+        });
         var jwt = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(result.Data);
         Response.Cookies.Append("kitobx-session", result.Data, new CookieOptions {
             Path = "/api", HttpOnly = true, Secure = Request.IsHttps, SameSite = SameSiteMode.Strict, Expires = jwt.ValidTo
@@ -32,9 +61,11 @@ public class AuthController(IAuthService service, PasswordMail mail) : Controlle
     }
 
     [HttpPost("logout")]
-    public IActionResult Logout()
+    public async Task<IActionResult> Logout()
     {
         if (Request.Headers["X-KitobX"] != "browser") return Forbid();
+        await service.RefreshAsync(Request.Cookies["kitobx-refresh"], true);
+        Response.Cookies.Delete("kitobx-refresh", new CookieOptions { Path = "/api", Secure = Request.IsHttps });
         Response.Cookies.Delete("kitobx-session", new CookieOptions { Path = "/api", Secure = Request.IsHttps });
         return NoContent();
     }

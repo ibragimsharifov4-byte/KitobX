@@ -6,6 +6,7 @@ import { userId } from './Chat.jsx'
 
 export default function Handovers({ items, chat, ads, reload }) {
   const [selected, setSelected] = useState('')
+  const [offers, setOffers] = useState({})
   const [busy, setBusy] = useState(false)
   const choices = ads.filter(ad => ad.userId === userId() && ad.status <= 1 && !items.some(h => h.listingId === ad.id))
   const book = choices.find(ad => String(ad.id) === selected)
@@ -42,7 +43,12 @@ export default function Handovers({ items, chat, ads, reload }) {
       <small>{x.partner} · {new Date(x.createdAt).toLocaleDateString()}</small>
       {!x.confirmedAt ? <>
         <p>{x.owner ? t("Ожидаем подтверждения получателя") : t("Книга уже у тебя? Подтверди только после получения.")}</p>
-        {!x.owner && <button className="button button-primary" disabled={busy} onClick={() => send('/' + x.id + '/confirm')}>{t("Книгу получил")}</button>}
+        {!x.owner && x.kind === 1 && <label>{t("Вторая книга по брони собеседника")}
+          <select value={offers[x.id] || ''} onChange={e => setOffers({ ...offers, [x.id]:e.target.value })}>
+            <option value="">{t("Без второго объявления")}</option>
+            {choices.filter(a => a.status === 0 && [1,3].includes(a.type)).map(a => <option key={a.id} value={a.id}>{a.title}</option>)}
+          </select></label>}
+        {!x.owner && <button className="button button-primary" disabled={busy} onClick={() => send('/' + x.id + '/confirm' + (offers[x.id] ? '?offeredId=' + offers[x.id] : ''))}>{t("Книгу получил")}</button>}
         <button className="button button-danger" disabled={busy} onClick={() => send('/' + x.id + '/cancel')}>{x.owner ? t("Отменить") : t("Не получил")}</button>
       </> : x.rated ? <p>{t("✓ Отзыв сохранён")}</p> : <details>
         <summary>{t("Передача подтверждена · Оставить отзыв")}</summary>

@@ -98,8 +98,11 @@ public static class DependencyInjection
         services.AddScoped<IPromotionPaymentRepository, PromotionPaymentRepository>();
         services.AddScoped<IPromotionPaymentService, PromotionPaymentService>();
 
+        services.AddScoped<ReservationService>();
         services.AddQuartz(q =>
         {
+            q.AddJob<ExpireReservations>(o => o.WithIdentity("expiry"));
+            q.AddTrigger(t => t.ForJob("expiry").WithSimpleSchedule(s => s.WithIntervalInMinutes(1).RepeatForever()));
             var job = new JobKey("reminders");
             q.AddJob<ReminderJob>(o => o.WithIdentity(job));
             q.AddTrigger(t => t.ForJob(job).WithIdentity("daily-reminders")

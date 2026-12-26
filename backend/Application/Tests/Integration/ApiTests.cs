@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Identity;
 using Domain.Entities;
@@ -7,13 +8,21 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Hosting;
 
-public class TestHost : WebApplicationFactory<Program>
+public class TestHost : WebApplicationFactory<Program>, IAsyncLifetime
 {
+    readonly Testcontainers.PostgreSql.PostgreSqlContainer postgres =
+        new Testcontainers.PostgreSql.PostgreSqlBuilder("postgres:17-alpine").WithDatabase("kitobx_tests").Build();
+    public Task InitializeAsync() => postgres.StartAsync();
+    async Task IAsyncLifetime.DisposeAsync()
+    {
+        await base.DisposeAsync();
+        await postgres.DisposeAsync();
+    }
     public const string Password = "QA-only-9!aB";
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.UseSetting("ConnectionStrings:Default", "Host=127.0.0.1;Port=15439;Database=kitobx_tests;Username=postgres;Password=OnlyEphemeralQA53ad");
+        builder.UseSetting("ConnectionStrings:Default", postgres.GetConnectionString());
         builder.UseSetting("Admin:Email", "admin@example.test");
         builder.UseSetting("Admin:Password", Password);
         builder.UseSetting("Jwt:Key", Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"));
@@ -253,5 +262,156 @@ public class ApiTests(TestHost host) : IClassFixture<TestHost>
         var count = db.Notifications.Count();
         await job.Send(now, default);
         Assert.Equal(count, db.Notifications.Count());
+    }
+
+    [Fact]
+    public async Task OnlyOneBuyerCanHoldTheBook()
+    {
+        using var owner = await Login();
+        var id = (await Data(await Publish(owner, "Concurrent"))).GetInt32();
+        var url = "/api/v1/reservations/" + id;
+        var buyers = new List<HttpClient>();
+        for (int i = 0; i < 10; i++) buyers.Add(await Login());
+        var results = await Task.WhenAll(buyers.Select(b => b.PostAsync(url, null)));
+        var winner = Assert.Single(results, r => r.IsSuccessStatusCode);
+        Assert.Equal(9, results.Count(r => r.StatusCode == HttpStatusCode.Conflict));
+        var index = Array.IndexOf(results, winner);
+        var first = await Data(winner);
+        var repeated = await Data(await buyers[index].PostAsync(url, null));
+        Assert.Equal(first.GetProperty("expiresAt").GetDateTime(), repeated.GetProperty("expiresAt").GetDateTime(), TimeSpan.FromMilliseconds(1));
+        foreach (var buyer in buyers) buyer.Dispose();
+    }
+
+    [Fact]
+    public async Task ExpiredHoldDoesNotBlockBuyerBeforeJobRuns()
+    {
+        using var seller = await Login();
+        using var a = await Login();
+        using var b = await Login();
+        var id = (await Data(await Publish(seller, "Expiry"))).GetInt32();
+        var url = "/api/v1/reservations/" + id;
+        await Data(await a.PostAsync(url, null));
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<Infrastructure.Data.KitobXDbContext>();
+        db.Reservations.Single(x => x.ListingId == id).ExpiresAt = DateTime.UtcNow.AddMinutes(-1);
+        await db.SaveChangesAsync();
+        await Data(await b.PostAsync(url, null));
+        Assert.Equal(2, db.Reservations.Count(x => x.ListingId == id));
+        Assert.Single(db.Reservations.Where(x => x.ListingId == id && x.Reason == "expired").ToList());
+    }
+
+    [Fact]
+    public async Task OnlyBuyerMayCancelAndOwnerCannotReserve()
+    {
+        using var seller = await Login();
+        using var a = await Login();
+        using var b = await Login();
+        var url = "/api/v1/reservations/" + (await Data(await Publish(seller, "Cancel"))).GetInt32();
+        Assert.Equal(HttpStatusCode.Forbidden, (await seller.PostAsync(url, null)).StatusCode);
+        await Data(await a.PostAsync(url, null));
+        Assert.Equal(HttpStatusCode.Forbidden, (await b.DeleteAsync(url)).StatusCode);
+        await Data(await a.DeleteAsync(url));
+        await Data(await b.PostAsync(url, null));
+    }
+
+    [Theory]
+    [InlineData("reservations/1")]
+    [InlineData("messages/page")]
+    [InlineData("handovers/page")]
+    [InlineData("community/me")]
+    [InlineData("community/admin/page")]
+    [InlineData("favorites")]
+    [InlineData("notifications")]
+    [InlineData("conversations")]
+    [InlineData("purchaserequests")]
+    [InlineData("exchangerequests")]
+    [InlineData("conversationparticipants")]
+    public async Task PrivateRoutesRequireAuthentication(string path)
+    {
+        using var client = host.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/" + path)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ReplayedPriceEventNotifiesOnce()
+    {
+        using var owner = await Login();
+        using var reader = await Login();
+        var id = (await Data(await Publish(owner, "Discount"))).GetInt32();
+        await Data(await reader.PostAsJsonAsync("/api/favorites", new { bookListingId = id }));
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<Infrastructure.Data.KitobXDbContext>();
+        await db.BookListings.Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Price, 1m));
+        var key = await db.Database.SqlQuery<long>($"SELECT id AS \"Value\" FROM marketplace_events WHERE resource={id} AND kind='BookPriceChanged'").SingleAsync();
+        await EventWorker.Handle(db, key, default);
+        await EventWorker.Handle(db, key, default);
+        var uid = Id(reader);
+        Assert.Equal(1, await db.Notifications.CountAsync(x => x.UserId == uid && x.Text.StartsWith("Цена снизилась")));
+    }
+
+    [Fact]
+    public async Task PersonalAndHistoryUseActualViews()
+    {
+        using var owner = await Login();
+        using var reader = await Login();
+        var id = (await Data(await Publish(owner, "Selection"))).GetInt32();
+        await Data(await reader.PostAsync($"/api/booklistings/{id}/view", null));
+        foreach (var sort in new[] { "personal", "history" })
+        {
+            var path = $"/api/booklistings/page?sort={sort}&id={id}";
+            Assert.Equal(1, (await Data(await reader.GetAsync(path))).GetProperty("totalRecords").GetInt32());
+            Assert.Equal(0, (await Data(await owner.GetAsync(path))).GetProperty("totalRecords").GetInt32());
+        }
+    }
+
+    [Fact]
+    public async Task RefreshRotatesAndLogoutRevokes()
+    {
+        using var browser = host.CreateClient();
+        browser.DefaultRequestHeaders.Add("X-KitobX", "browser");
+        var login = await browser.PostAsJsonAsync("/api/auth/login", new { email = "admin@example.test", password = TestHost.Password });
+        var cookie = login.Headers.GetValues("Set-Cookie").Single(x => x.StartsWith("kitobx-refresh=")).Split(';')[0];
+        await Data(await browser.PostAsync("/api/auth/refresh", null));
+        using var replay = host.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+        replay.DefaultRequestHeaders.Add("X-KitobX", "browser");
+        replay.DefaultRequestHeaders.Add("Cookie", cookie);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await replay.PostAsync("/api/auth/refresh", null)).StatusCode);
+        await browser.PostAsync("/api/auth/logout", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.PostAsync("/api/auth/refresh", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task EmailConfirmationUsesIdentityToken()
+    {
+        using var client = await Login();
+        using var scope = host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var user = (await users.FindByIdAsync(Id(client)))!;
+        var code = await users.GenerateEmailConfirmationTokenAsync(user);
+        await Data(await client.PostAsJsonAsync("/api/auth/confirm-email", new { userId = user.Id, code }));
+        using var check = host.Services.CreateScope();
+        Assert.True(await check.ServiceProvider.GetRequiredService<Infrastructure.Data.KitobXDbContext>().Users.AnyAsync(x => x.Id == user.Id && x.EmailConfirmed));
+    }
+
+    [Fact]
+    public async Task ExchangeRequiresConsentAndCommitsBothBooks()
+    {
+        using var owner = await Login();
+        using var reader = await Login();
+        var first = (await Data(await Publish(owner, "A"))).GetInt32();
+        var second = (await Data(await Publish(reader, "B"))).GetInt32();
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<Infrastructure.Data.KitobXDbContext>();
+        var pair = db.BookListings.Where(x => x.Id == first || x.Id == second);
+        await pair.ExecuteUpdateAsync(s => s.SetProperty(x => x.Type, Domain.Enums.ListingType.Exchange));
+        var conversationId = (await Data(await owner.PostAsJsonAsync("/api/conversations", new { title = "Pair" }))).GetInt32();
+        await Data(await owner.PostAsJsonAsync("/api/conversationparticipants", new { conversationId, userId = Id(reader) }));
+        var id = (await Data(await owner.PostAsJsonAsync("/api/handovers", new { listingId = first, conversationId, kind = 1 }))).GetInt32();
+        var url = $"/api/handovers/{id}/confirm?offeredId={second}";
+        Assert.Equal(HttpStatusCode.Conflict, (await reader.PostAsync(url, null)).StatusCode);
+        Assert.Equal(0, await pair.CountAsync(x => x.Status == Domain.Enums.ListingStatus.Exchanged));
+        await Data(await owner.PostAsync($"/api/v1/reservations/{second}", null));
+        await Data(await reader.PostAsync(url, null));
+        Assert.Equal(2, await pair.CountAsync(x => x.Status == Domain.Enums.ListingStatus.Exchanged));
     }
 }

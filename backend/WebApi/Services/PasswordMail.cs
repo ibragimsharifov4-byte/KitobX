@@ -38,7 +38,7 @@ public sealed class PasswordMail(IServiceScopeFactory scopes, IConfiguration con
 
     private bool LocalPassword => OperatingSystem.IsWindows() && config["Smtp:Host"] == "smtp.gmail.com" && File.Exists(PasswordFile);
 
-    private readonly Channel<string> queue = Channel.CreateBounded<string>(100);
+    private readonly Channel<(string, bool)> queue = Channel.CreateBounded<(string, bool)>(100);
     private bool TestMode => env.IsDevelopment() && !string.IsNullOrWhiteSpace(config["Smtp:Pickup"]);
     public bool Ready => Uri.TryCreate(config["ClientUrl"], UriKind.Absolute, out var url) &&
         (url.Scheme == "https" || (url.IsLoopback && url.Scheme == "http")) &&
@@ -46,11 +46,11 @@ public sealed class PasswordMail(IServiceScopeFactory scopes, IConfiguration con
             (string.IsNullOrWhiteSpace(config["Smtp:User"]) || LocalPassword || !string.IsNullOrWhiteSpace(config["Smtp:Password"])) &&
             MailAddress.TryCreate(config["Smtp:From"], out _)));
 
-    public bool Enqueue(string email) => queue.Writer.TryWrite(email.Trim());
+    public bool Enqueue(string email, bool confirm = false) => queue.Writer.TryWrite((email.Trim(), confirm));
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (var email in queue.Reader.ReadAllAsync(stoppingToken))
+        await foreach (var (email, confirm) in queue.Reader.ReadAllAsync(stoppingToken))
         {
             try
             {
@@ -58,15 +58,15 @@ public sealed class PasswordMail(IServiceScopeFactory scopes, IConfiguration con
                 var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
                 var user = await users.FindByEmailAsync(email);
                 if (user?.Email == null || !await users.HasPasswordAsync(user)) continue;
-                var key = "reset:" + user.Id;
+                var key = (confirm ? "confirm:" : "reset:") + user.Id;
                 if (cache.TryGetValue(key, out _)) continue;
-                var code = await users.GeneratePasswordResetTokenAsync(user);
-                var link = config["ClientUrl"]!.TrimEnd('/') + "/#reset=" + Uri.EscapeDataString(user.Id)
+                var code = confirm ? await users.GenerateEmailConfirmationTokenAsync(user) : await users.GeneratePasswordResetTokenAsync(user);
+                var link = config["ClientUrl"]!.TrimEnd('/') + (confirm ? "/#confirm=" : "/#reset=") + Uri.EscapeDataString(user.Id)
                     + "&code=" + Uri.EscapeDataString(code);
                 using var mail = new MailMessage(TestMode ? "test@localhost.invalid" : config["Smtp:From"]!, user.Email)
                 {
-                    Subject = "KitobX · Восстановление пароля",
-                    Body = $"Чтобы установить новый пароль, открой ссылку в течение 30 минут.\n\n{link}\n\nЕсли ты не запрашивал смену пароля, просто проигнорируй это письмо."
+                    Subject = confirm ? "KitobX · Подтверждение почты" : "KitobX · Восстановление пароля",
+                    Body = confirm ? $"Подтвердить почту в KitobX\n{link}" : $"Чтобы установить новый пароль, открой ссылку в течение 30 минут.\n\n{link}\n\nЕсли ты не запрашивал смену пароля, просто проигнорируй это письмо."
                 };
                 using var smtp = new SmtpClient();
                 if (TestMode)

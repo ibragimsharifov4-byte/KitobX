@@ -1,3 +1,5 @@
+import { HubConnectionBuilder, HttpTransportType } from '@microsoft/signalr'
+import { session as currentSession, authHeaders as liveHeaders } from './api.js'
 import { ArrowLeft, Check, CheckCheck, Paperclip, Send, MessageCircle, BookOpen, ChevronDown } from 'lucide-react'
 import { Reader } from './Community.jsx'
 import { t } from './languages.js'
@@ -92,6 +94,8 @@ export function Chat({ onBack, refresh, id, title, info, ads, reload }) {
   const fileInput = useRef(null)
   const peer = usePeer(info)
   const [profile, setProfile] = useState(false)
+  const live = useRef(null)
+  const [typing, setTyping] = useState(false)
   const pendingRead = useRef(0)
   const lastId = useRef(0)
   const request = useRef(null)
@@ -140,11 +144,27 @@ export function Chat({ onBack, refresh, id, title, info, ads, reload }) {
     request.current = new AbortController()
     const update = () => { load(); loadDeals() }
     update()
-    const timer = setInterval(() => load(), 3000)
+    const hub = new HubConnectionBuilder().withUrl('/api/live', {
+      transport: HttpTransportType.LongPolling, headers: liveHeaders(currentSession()?.token)
+    }).withAutomaticReconnect().build()
+    live.current = hub
+    let reset
+    hub.on('changed', key => { if (+key === +id) load() })
+    hub.on('typing', key => {
+      if (+key !== +id) return
+      setTyping(true)
+      clearTimeout(reset)
+      reset = setTimeout(() => setTyping(false), 3000)
+    })
+    hub.onreconnected(update)
+    hub.start().catch(() => {})
+    const timer = setInterval(() => load(), 10000)
     const dealsTimer = setInterval(loadDeals, 30000)
     document.addEventListener('visibilitychange', update)
     return () => {
       request.current.abort()
+      clearTimeout(reset)
+      hub.stop()
       clearInterval(timer)
       clearInterval(dealsTimer)
       document.removeEventListener('visibilitychange', update)
@@ -201,7 +221,8 @@ export function Chat({ onBack, refresh, id, title, info, ads, reload }) {
       <button type="button" aria-label={t("Фото")} disabled={busy} onClick={() => fileInput.current.click()}><Paperclip /></button>
       <input hidden ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
         onChange={e => { if(e.target.files[0]) send(e.target.files[0]); e.target.value = '' }}/>
-      <input value={text} maxLength={4000} disabled={busy} onChange={e => setText(e.target.value)} placeholder={t("Сообщение…")} />
+      {typing && <small>{t("печатает…")}</small>}
+      <input value={text} maxLength={4000} disabled={busy} onChange={e => { setText(e.target.value); live.current?.send("Typing", +id).catch(() => {}) }} placeholder={t("Сообщение…")} />
       <button type="submit" aria-label={t("Отправить")} disabled={busy || !text.trim()}><Send /></button>
     </form>
   </>

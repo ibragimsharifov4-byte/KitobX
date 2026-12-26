@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
 using Application.DTOs;
 using Application.Interfaces.Services;
 using Application.Responses;
@@ -12,7 +14,7 @@ namespace WebApi.Controllers;
 [Route("api/v1/[controller]")]
 [Route("api/[controller]")]
 [Authorize]
-public class MessagesController(IMessageService service) : ControllerBase
+public class MessagesController(IMessageService service, Infrastructure.Data.KitobXDbContext db, IHubContext<WebApi.Hubs.ChatHub> hub) : ControllerBase
 {
     [HttpGet("page")]
     public async Task<ApiResponse<PagedResponse<MessageDto>>> Page([FromQuery] MessageFilter filter, [FromQuery] PaginationFilter page, CancellationToken ct) =>
@@ -26,7 +28,17 @@ public class MessagesController(IMessageService service) : ControllerBase
 
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("messages")]
     [HttpPost]
-    public Task<ApiResponse<int>> Create(CreateMessageDto dto) => service.CreateAsync(dto);
+    public async Task<ApiResponse<int>> Create(CreateMessageDto dto)
+    {
+        var result = await service.CreateAsync(dto);
+        if (result.StatusCode < 300)
+        {
+            var ids = await db.ConversationParticipants.Where(x => x.ConversationId == dto.ConversationId)
+                .Select(x => x.UserId).ToListAsync();
+            await hub.Clients.Users(ids).SendAsync("changed", dto.ConversationId);
+        }
+        return result;
+    }
 
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("messages")]
     [HttpPut("{id:int}")]

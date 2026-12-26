@@ -1,4 +1,26 @@
 services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
+  rabbit:
+    image: rabbitmq:4-alpine
+    hostname: rabbit
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: kitobx
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:?Set RABBIT_PASSWORD}
+    volumes: [rabbit-data:/var/lib/rabbitmq]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 6s
+      retries: 15
   db:
     image: postgres:17-alpine
     container_name: kitobx-db
@@ -24,6 +46,9 @@ services:
     container_name: kitobx-api
     restart: unless-stopped
     environment:
+      Redis: redis:6379
+      Broker__Host: rabbit
+      Broker__Password: ${RABBIT_PASSWORD:?Set RABBIT_PASSWORD}
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_HTTP_PORTS: 8080
       ClientUrl: ${CLIENT_URL:-http://localhost:3001}
@@ -51,6 +76,10 @@ services:
       - kitobx-keys:/root/.aspnet/DataProtection-Keys
       - kitobx-chat:/app/chat-photos
     depends_on:
+      redis:
+        condition: service_started
+      rabbit:
+        condition: service_started
       db:
         condition: service_healthy
 
@@ -67,6 +96,8 @@ services:
         condition: service_healthy
 
 volumes:
+  redis-data:
+  rabbit-data:
   kitobx-postgres-data:
   kitobx-uploads:
   kitobx-chat:

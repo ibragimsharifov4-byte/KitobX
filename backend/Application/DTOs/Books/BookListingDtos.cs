@@ -58,7 +58,7 @@ public class BookListingFilter : IValidatableObject
     [MaxLength(250)] public string? Search { get; set; }
     [MaxLength(250)] public string? Title { get; set; }
     [MaxLength(150)] public string? Author { get; set; }
-    [RegularExpression("date|low|high|popular")] public string Sort { get; set; } = "date";
+    [RegularExpression("^(date|low|high|popular|personal|history)$")] public string Sort { get; set; } = "date";
     [Range(1, int.MaxValue)]
     public int? BookId { get; set; }
     [MaxLength(500)]

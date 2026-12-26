@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
@@ -58,6 +60,44 @@ public class AuthService(UserManager<AppUser> users, IConfiguration config, Kito
         if (!marked.Succeeded) return ApiResponse<bool>.Fail(409, invalid);
         await tx.CommitAsync();
         return ApiResponse<bool>.Ok(true);
+    }
+
+    public async Task<ApiResponse<bool>> ConfirmEmailAsync(string id, string code)
+    {
+        var account = await users.FindByIdAsync(id);
+        if (account == null || !(await users.ConfirmEmailAsync(account, code)).Succeeded)
+            return ApiResponse<bool>.Fail(400, "Ссылка недействительна");
+        return ApiResponse<bool>.Ok(true);
+    }
+
+    public async Task<string?> StartRefreshAsync(string jwt)
+    {
+        var claims = new JwtSecurityTokenHandler().ReadJwtToken(jwt).Claims.ToList();
+        var id = claims.First(x => x.Type == ClaimTypes.NameIdentifier).Value;
+        var version = claims.First(x => x.Type == "pwd").Value;
+        var random = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        db.UserTokens.Add(new IdentityUserToken<string> {
+            UserId = id, LoginProvider = "Refresh", Name = PasswordVersion(random),
+            Value = DateTimeOffset.UtcNow.AddDays(7).ToUnixTimeSeconds() + ":" + version
+        });
+        await db.SaveChangesAsync();
+        return id + "." + random;
+    }
+
+    public async Task<ApiResponse<string>> RefreshAsync(string? cookie, bool revoke)
+    {
+        var denied = ApiResponse<string>.Fail(401, "Войди снова");
+        var parts = cookie?.Split('.');
+        if (parts?.Length != 2 || parts[1].Length != 64) return denied;
+        var hash = PasswordVersion(parts[1]);
+        var query = db.UserTokens.Where(x => x.UserId == parts[0] && x.LoginProvider == "Refresh" && x.Name == hash);
+        var value = await query.Select(x => x.Value).SingleOrDefaultAsync();
+        if (value == null || await query.ExecuteDeleteAsync() != 1 || revoke) return denied;
+        var stamp = value.Split(':');
+        var account = await users.FindByIdAsync(parts[0]);
+        if (account == null || stamp.Length != 2 || stamp[1] != PasswordVersion(account.SecurityStamp)
+            || !long.TryParse(stamp[0], out var expiry) || expiry <= DateTimeOffset.UtcNow.ToUnixTimeSeconds()) return denied;
+        return await IssueToken(account);
     }
 
     private async Task<ApiResponse<string>> IssueToken(AppUser user)

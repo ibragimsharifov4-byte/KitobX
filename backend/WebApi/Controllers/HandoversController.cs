@@ -25,7 +25,7 @@ public class HandoversController(IHandoverService service) : ControllerBase
 
     [HttpPost("{id:int}/confirm")]
     [HttpPost("{id:int}/cancel")]
-    public Task<ApiResponse<bool>> Reply(int id) => service.Reply(id, Request.Path.Value!.EndsWith("/confirm", StringComparison.OrdinalIgnoreCase));
+    public Task<ApiResponse<bool>> Reply(int id, [FromQuery] int? offeredId) => service.Reply(id, Request.Path.Value!.EndsWith("/confirm", StringComparison.OrdinalIgnoreCase), offeredId);
 
     [HttpPost("{id:int}/review")]
     public Task<ApiResponse<bool>> Review(int id, RatingDto data) => service.Review(id, data);

@@ -1,6 +1,16 @@
 export const lang = localStorage.getItem('language') || 'ru'
 document.documentElement.lang = lang
 const words = {
+  "Вторая книга по брони собеседника": ["Китоби дуюми бандкардаи ҳамсуҳбат","Second book reserved by your partner"],
+  "Без второго объявления": ["Бе эълони дуюм","Without a second listing"],
+  "Собеседник должен забронировать вторую книгу": ["Ҳамсуҳбат бояд китоби дуюмро банд кунад","Your partner must reserve the second book"],
+  "Почта подтверждена": ["Почта тасдиқ шуд","Email confirmed"],
+  "Для меня": ["Барои ман","For me"],
+  "История просмотров": ["Таърихи боздидҳо","Viewing history"],
+  "печатает…": ["менависад…","typing…"],
+  "Забронировать": ["Банд кардан","Reserve"],
+  "Отменить бронь": ["Бекор кардани банд","Cancel reservation"],
+  "Забронировано": ["Банд шудааст","Reserved"],
   "Позвонить продавцу": ["Ба фурӯшанда занг задан","Call seller"],
   "Скрыть телефон и WhatsApp": ["Телефон ва WhatsApp-ро пинҳон кунед","Hide phone and WhatsApp"],
   "Оставьте контакты пустыми, чтобы скрыть их": ["Барои пинҳон кардан майдонҳоро холӣ монед","Leave contacts blank to hide them"],

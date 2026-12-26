@@ -1,3 +1,4 @@
+import { X as CloseIcon } from 'lucide-react'
 import { exchangeComment } from './Notifications.jsx'
 import { Heart, MapPin, Clock3, Eye, Share2, Bookmark, ChevronLeft, ChevronRight, Expand, MessageCircle, Repeat, Phone, Flag } from 'lucide-react'
 import { t, lang } from './languages.js'
@@ -169,7 +170,7 @@ export default function AdView({ ad, photos, favorite, refresh, photo, priceText
           <button className="next" aria-label={t("Следующее фото")} onClick={() => move(1)}><ChevronRight /></button>
         </>}
         <dialog ref={viewer} className="viewer" onClick={e => e.currentTarget.close()}>
-          <button className="modal-close" aria-label={t("Закрыть")}>×</button><img src={pictures[index]} alt={ad.title}/>
+          <button className="modal-close" aria-label={t("Закрыть")}><CloseIcon size={20} strokeWidth={3} aria-hidden="true" /></button><img src={pictures[index]} alt={ad.title}/>
         </dialog>
       </div>}
       {pictures.length > 1 && <div className="thumbs">
@@ -213,6 +214,7 @@ export default function AdView({ ad, photos, favorite, refresh, photo, priceText
         </form>}
       </div> : <>
         {chat}
+        {token && info.status === 0 && <Reservation key={ad.id} id={ad.id} />}
         {info.status === 0 && (info.type === 1 || info.type === 3) && (sent ?
           <p className="exchange-sent" role="status">{t("Запрос на обмен отправлен")} · {t("Ожидает ответа")}</p> :
           <button className="button button-outline" disabled={!real || sending} onClick={offerExchange}>
@@ -230,4 +232,28 @@ export default function AdView({ ad, photos, favorite, refresh, photo, priceText
     </section>
     {!mine && <div className="mobile-contact">{chat}</div>}
   </div>
+}
+
+function Reservation({ id }) {
+  const [hold, setHold] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [now, setNow] = useState(Date.now())
+  const url = 'reservations/' + id
+  useEffect(() => {
+    const request = new AbortController()
+    api(url, null, 'GET', request.signal).then(setHold).catch(e => { if (!request.signal.aborted) toast(e.message) })
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => { request.abort(); clearInterval(timer) }
+  }, [url])
+  if (!hold) return null
+  const seconds = Math.max(0, Math.ceil((new Date(hold.expiresAt) - now) / 1000))
+  async function change() {
+    setBusy(true)
+    try { setHold(await api(url, null, seconds ? 'DELETE' : 'POST')); setNow(Date.now()) }
+    catch (e) { toast(e.message) }
+    finally { setBusy(false) }
+  }
+  return <button className="button" disabled={busy || (!!seconds && !hold.mine)} onClick={change}>
+    {seconds ? t(hold.mine ? 'Отменить бронь' : 'Забронировано') + ' · ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : t('Забронировать')}
+  </button>
 }

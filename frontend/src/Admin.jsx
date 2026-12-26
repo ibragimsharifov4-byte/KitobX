@@ -1,3 +1,4 @@
+import { X as CloseIcon } from 'lucide-react'
 import { useState, useEffect, useRef } from 'react'
 import { api, session } from './api.js'
 import { statuses } from './Community.jsx'
@@ -62,7 +63,7 @@ function Dialog({ title, close, children }) {
   const ref = useRef(null)
   useEffect(() => { ref.current.showModal() }, [])
   return <dialog ref={ref} onCancel={close}>
-    <button className="modal-close" aria-label="Закрыть" onClick={close}>×</button>
+    <button className="modal-close" aria-label="Закрыть" onClick={close}><CloseIcon size={20} strokeWidth={3} aria-hidden="true" /></button>
     <h2>{title}</h2>{children}
   </dialog>
 }
@@ -217,7 +218,7 @@ export default function Admin({ me, ads, books, categories, reload, logout, erro
       {data && page === 0 && <>
         <div className="metrics">{[
           ['Пользователи', data.usersCount, 'Всего аккаунтов', 1],
-          ['Объявления', data.listings, 'Активных · ' + data.active, 2],
+          ['Объявления', data.listings, 'Активных · ' + data.active + ' · Броней · ' + (data.holds ?? 0), 2],
           ['Обмены', data.exchanges, 'Подтверждено обеими сторонами', 5],
           ['Жалобы', reports, 'Ждут решения', 3]
         ].map(([label,value,hint,i]) => <div key={label}>

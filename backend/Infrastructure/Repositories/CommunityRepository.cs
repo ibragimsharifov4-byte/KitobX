@@ -181,6 +181,7 @@ public class CommunityRepository(KitobXDbContext db, CurrentUser user, IOutputCa
         return ApiResponse<object>.Ok(new {
             users, reports, daily, today,
             FilteredCount = userPage?.TotalRecords, UsersCount = await db.Users.CountAsync(ct), UserPages = userPage?.TotalPages, ReportPages = reportPage?.TotalPages,
+            Holds = await db.Reservations.CountAsync(x => x.ClosedAt == null && x.ExpiresAt > DateTime.UtcNow, ct),
             PendingReports = await db.Reports.CountAsync(r => (int)r.Status == 0, ct),
             FirstDay = await db.SiteVisits.MinAsync(v => (DateOnly?)v.Day),
             Browsers = await visits.Where(v => v.UserId == null).Select(v => v.Visitor).Distinct().CountAsync(),

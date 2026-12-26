@@ -12,13 +12,13 @@ namespace WebApi.Controllers;
 [Route("api/v1/[controller]")]
 [Route("api/[controller]")]
 [Authorize]
-public class CategoriesController(ICategoryService service, IOutputCacheStore cache) : ControllerBase
+public class CategoriesController(ICategoryService service, IOutputCacheStore cache, ReferenceCache shared) : ControllerBase
 {
 
     [AllowAnonymous]
     [OutputCache(Duration = 60, Tags = new[] { "Category" })]
     [HttpGet]
-    public Task<ApiResponse<List<CategoryDto>>> GetAll([FromQuery] CategoryFilter filter) => service.GetAllAsync(filter);
+    public Task<ApiResponse<List<CategoryDto>>> GetAll([FromQuery] CategoryFilter filter) => Request.Query.Count > 0 ? service.GetAllAsync(filter) : shared.Read("kitobx:Categories", () => service.GetAllAsync(filter));
 
     [AllowAnonymous]
     [OutputCache(Duration = 60, Tags = new[] { "Category" })]
@@ -30,6 +30,7 @@ public class CategoriesController(ICategoryService service, IOutputCacheStore ca
     public async Task<ApiResponse<int>> Create(CreateCategoryDto dto)
     {
         var response = await service.CreateAsync(dto);
+        await shared.Clear("kitobx:Categories");
         await cache.EvictByTagAsync("Category", default);
         return response;
     }
@@ -39,6 +40,7 @@ public class CategoriesController(ICategoryService service, IOutputCacheStore ca
     public async Task<ApiResponse<bool>> Update(int id, CreateCategoryDto dto)
     {
         var response = await service.UpdateAsync(id, dto);
+        await shared.Clear("kitobx:Categories");
         await cache.EvictByTagAsync("Category", default);
         return response;
     }
@@ -48,6 +50,7 @@ public class CategoriesController(ICategoryService service, IOutputCacheStore ca
     public async Task<ApiResponse<bool>> Delete(int id)
     {
         var response = await service.DeleteAsync(id);
+        await shared.Clear("kitobx:Categories");
         await cache.EvictByTagAsync("Category", default);
         return response;
     }
