@@ -19,6 +19,7 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /out/ ./
 COPY --from=ui /ui/dist/ wwwroot/
+COPY backend/WebApi/supabase-ca.crt ./supabase-ca.crt
 RUN mkdir -p wwwroot/uploads
 USER app
 ENTRYPOINT ["dotnet","WebApi.dll"]

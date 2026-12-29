@@ -41,7 +41,6 @@ foreach (var key in new[] { "ConnectionStrings:Default", "Jwt:Issuer", "Jwt:Audi
     if (string.IsNullOrWhiteSpace(config[key])) throw new InvalidOperationException("Missing setting: " + key);
 if (Encoding.UTF8.GetByteCount(config["Jwt:Key"]!) < 32) throw new InvalidOperationException("JWT key too short");
 builder.Host.UseSerilog((_, log) => log.MinimumLevel.Override("Microsoft", Serilog.Events.LogEventLevel.Fatal).WriteTo.Console());
-builder.Services.AddInfrastructure(config);
 var render = config["RENDER"] == "true";
 if (render)
 {
@@ -51,6 +50,8 @@ if (render)
     if (connection.SslMode != Npgsql.SslMode.VerifyFull || connection.Host?.EndsWith(".pooler.supabase.com") != true ||
         connection.Username != "postgres." + new Uri(config["Supabase:Url"]!).Host.Split('.')[0] || connection.Database != "postgres")
         throw new InvalidOperationException("Expected matching Supabase pooler with verified TLS");
+    connection.RootCertificate = Path.Combine(AppContext.BaseDirectory, "supabase-ca.crt");
+    config["ConnectionStrings:Default"] = connection.ConnectionString;
     if (config["KeyRingSecret"] is not { Length: >= 32 } secret)
         throw new InvalidOperationException("Missing key ring secret");
     builder.Services.AddDataProtection().SetApplicationName("KitobX")
@@ -65,6 +66,7 @@ if (render)
         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 }
 else builder.Services.AddScoped<IFileStorageService, LocalStorageService>();
+builder.Services.AddInfrastructure(config);
 builder.Services.AddSignalR();
 builder.Services.AddControllers(o => o.Filters.Add<ResponseFilter>()).ConfigureApiBehaviorOptions(o =>
     o.InvalidModelStateResponseFactory = action => new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(

@@ -281,3 +281,7 @@
 - Infrastructure/DependencyInjection.cs, Services/FileStorage.cs, Services/MediaService.cs, WebApi/Controllers/BookImagesController.cs — закрытый Storage, локальные файлы, напоминания при запуске.
 - README.md, DEPLOYMENT.md, .env.example — инструкция и шаблон настроек.
 - Проверены сборки WebApi Release и Vite, 203 unit-теста, 33 интеграционных теста. Docker и облачный запуск ещё проверяются.
+
+## TLS пула Supabase
+
+- Dockerfile, backend/WebApi/Program.cs, backend/WebApi/supabase-ca.crt — добавлен официальный открытый CA только для подключения Npgsql с VerifyFull. Проверены издатель и срок до 26 апреля 2031 года. Первый образ Render собрался, но первоначальный TLS handshake завершился ошибкой.
