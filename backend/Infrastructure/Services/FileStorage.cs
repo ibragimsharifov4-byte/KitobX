@@ -1,3 +1,4 @@
+using SkiaSharp;
 using System.Net;
 using System.Net.Http.Headers;
 using Microsoft.Extensions.Configuration;
@@ -53,7 +54,18 @@ public class SupabaseStorageService(HttpClient client, IConfiguration config) : 
         using var request = Request(HttpMethod.Post, key);
         using var bytes = new MemoryStream();
         await content.CopyToAsync(bytes);
-        request.Content = new ByteArrayContent(bytes.ToArray());
+        var payload = bytes.ToArray();
+        if (payload.Length > 512 * 1024 && key.EndsWith(".jpg"))
+        {
+            using var codec = SKCodec.Create(new MemoryStream(payload));
+            if (codec?.EncodedOrigin == SKEncodedOrigin.TopLeft)
+            {
+                using var bitmap = SKBitmap.Decode(payload);
+                using var compressed = bitmap?.Encode(SKEncodedImageFormat.Jpeg, 85);
+                if (compressed != null && compressed.Size < payload.Length) payload = compressed.ToArray();
+            }
+        }
+        request.Content = new ByteArrayContent(payload);
         request.Content.Headers.ContentType = new MediaTypeHeaderValue(ContentType(key));
         using var response = await client.SendAsync(request);
         response.EnsureSuccessStatusCode();
@@ -67,7 +79,7 @@ public class SupabaseStorageService(HttpClient client, IConfiguration config) : 
 
     public async Task<byte[]?> Read(string key)
     {
-        using var request = Request(HttpMethod.Get, "authenticated/" + key);
+        using var request = Request(HttpMethod.Get, key);
         using var response = await client.SendAsync(request);
         if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest) return null;
         response.EnsureSuccessStatusCode();
