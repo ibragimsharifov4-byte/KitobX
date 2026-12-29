@@ -271,14 +271,21 @@ public class ApiTests(TestHost host) : IClassFixture<TestHost>
         var id = (await Data(await Publish(owner, "Concurrent"))).GetInt32();
         var url = "/api/v1/reservations/" + id;
         var buyers = new List<HttpClient>();
-        for (int i = 0; i < 10; i++) buyers.Add(await Login());
+        for (int i = 0; i < 100; i++) buyers.Add(await Login());
         var results = await Task.WhenAll(buyers.Select(b => b.PostAsync(url, null)));
         var winner = Assert.Single(results, r => r.IsSuccessStatusCode);
-        Assert.Equal(9, results.Count(r => r.StatusCode == HttpStatusCode.Conflict));
+        Assert.Equal(99, results.Count(r => r.StatusCode == HttpStatusCode.Conflict));
         var index = Array.IndexOf(results, winner);
         var first = await Data(winner);
         var repeated = await Data(await buyers[index].PostAsync(url, null));
         Assert.Equal(first.GetProperty("expiresAt").GetDateTime(), repeated.GetProperty("expiresAt").GetDateTime(), TimeSpan.FromMilliseconds(1));
+        var holds = (await Data(await owner.GetAsync("/api/v1/market"))).GetProperty("holds");
+        var request = holds.EnumerateArray().Single(x => x.GetProperty("listingId").GetInt32() == id).GetProperty("id").GetInt32();
+        var approve = url + "/" + request + "/approve";
+        Assert.Equal(HttpStatusCode.Forbidden, (await buyers[index].PostAsync(approve, null)).StatusCode);
+        var approved = await Data(await owner.PostAsync(approve, null));
+        Assert.InRange(approved.GetProperty("expiresAt").GetDateTime(), DateTime.UtcNow.AddHours(23.9), DateTime.UtcNow.AddHours(24.1));
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsync(approve, null)).StatusCode);
         foreach (var buyer in buyers) buyer.Dispose();
     }
 
@@ -413,5 +420,59 @@ public class ApiTests(TestHost host) : IClassFixture<TestHost>
         await Data(await owner.PostAsync($"/api/v1/reservations/{second}", null));
         await Data(await reader.PostAsync(url, null));
         Assert.Equal(2, await pair.CountAsync(x => x.Status == Domain.Enums.ListingStatus.Exchanged));
+    }
+
+    [Fact]
+    public async Task WatchesNotifyOnceAndHideOtherAccounts()
+    {
+        using var owner = await Login();
+        using var buyer = await Login();
+        var watch = new { term = "Solitude", city = "Dushanbe", maxPrice = 20 };
+        await Data(await buyer.PutAsJsonAsync("/api/v1/market/watches/0", watch));
+        Assert.Equal(HttpStatusCode.Conflict, (await buyer.PutAsJsonAsync("/api/v1/market/watches/0", watch)).StatusCode);
+        var list = await Data(await buyer.GetAsync("/api/v1/market"));
+        var id = list.GetProperty("watches")[0].GetProperty("id").GetInt32();
+        Assert.Equal(0, (await Data(await owner.DeleteAsync("/api/v1/market/watches/" + id))).GetInt32());
+        await Data(await Publish(owner, "Solitude"));
+        var uid = Id(buyer);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<Infrastructure.Data.KitobXDbContext>();
+        Assert.Equal(1, await db.Notifications.CountAsync(x => x.UserId == uid && x.Text.Contains("Solitude")));
+        await Data(await owner.GetAsync("/api/v1/market/stats?days=30"));
+        await Data(await buyer.GetAsync("/api/v1/market/cycles"));
+    }
+
+    [Fact]
+    public async Task CounterOfferCanOnlyBeAcceptedByRecipient()
+    {
+        using var owner = await Login();
+        using var buyer = await Login();
+        using var stranger = await Login();
+        var listingId = (await Data(await Publish(owner, "Transport"))).GetInt32();
+        const string root = "/api/v1/market/offers/";
+        await Data(await buyer.PostAsJsonAsync(root + "send", new { listingId, amount = 8 }));
+        async Task<int> Latest() => (await Data(await buyer.GetAsync("/api/v1/market"))).GetProperty("offers")[0].GetProperty("id").GetInt32();
+        await Data(await buyer.GetAsync("/api/v1/market/listing/" + listingId));
+        await Data(await buyer.GetAsync("/api/v1/market/suggest?q=Trans"));
+        var counter = new { listingId, amount = 10, previousId = await Latest() };
+        Assert.Equal(HttpStatusCode.Forbidden, (await stranger.PostAsJsonAsync(root + "send", counter)).StatusCode);
+        await Data(await owner.PostAsJsonAsync(root + "send", counter));
+        var response = new { listingId, amount = 10, previousId = await Latest() };
+        await Data(await buyer.PostAsJsonAsync(root + "accept", response));
+        Assert.Equal(HttpStatusCode.Conflict, (await buyer.PostAsJsonAsync(root + "accept", response)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ModeratorCloseAndRestoreAreAudited()
+    {
+        using var owner = await Login();
+        using var admin = await Login("admin@example.test");
+        var id = (await Data(await Publish(owner, "Moderation"))).GetInt32();
+        await Data(await admin.PostAsync("/api/v1/community/admin/close/" + id, null));
+        var path = "/api/v1/market/restore/" + id;
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsync(path, null)).StatusCode);
+        await Data(await admin.PostAsync(path, null));
+        var dashboard = await Data(await admin.GetAsync("/api/v1/community/admin/page"));
+        Assert.True(dashboard.GetProperty("audit").GetArrayLength() >= 2);
     }
 }

@@ -99,6 +99,8 @@ public static class DependencyInjection
         services.AddScoped<IPromotionPaymentService, PromotionPaymentService>();
 
         services.AddScoped<ReservationService>();
+        services.AddScoped<MarketService>();
+        services.AddScoped<DiscoveryService>();
         services.AddQuartz(q =>
         {
             q.AddJob<ExpireReservations>(o => o.WithIdentity("expiry"));

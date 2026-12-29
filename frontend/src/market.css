@@ -1,0 +1,12 @@
+.market-panel { max-width: 940px; margin: auto; display:grid; gap:18px; grid-template-columns:minmax(0,1fr) }
+.market-panel nav, .market-panel article, .market-panel form, .market-tools form { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.market-panel nav { flex-wrap:nowrap; overflow:auto; padding:4px }
+.market-panel button,.market-tools summary { color:var(--purple); background:var(--surface,#fff); border:1px solid var(--line); border-radius:20px; padding:11px 15px; white-space:nowrap; cursor:pointer }
+.market-panel button[aria-pressed=true],.market-panel button:hover { background:var(--purple); color:var(--paper) }
+.market-panel article { border:1px solid var(--line); border-radius:18px; padding:18px; gap:16px; overflow-wrap:anywhere }
+.market-panel article a,.market-panel article b { flex:1 1 200px; font-weight:700; color:inherit }
+.market-panel input,.market-tools input,.market-panel select { min-width:0; max-width:100%; background:transparent; color:inherit; padding:12px; border:1px solid var(--line); border-radius:14px }
+.market-tools { display:grid; gap:10px; margin:12px 0 }
+.market-tools summary { white-space:normal }
+.market-tools meter,.market-panel meter { accent-color:var(--purple); width:100%; max-width:260px }
+@media(max-width:600px){.market-panel form,.market-panel input,.market-panel article a {width:100%}}

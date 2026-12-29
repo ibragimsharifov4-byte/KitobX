@@ -216,6 +216,9 @@ export default function Admin({ me, ads, books, categories, reload, logout, erro
       {!person && feedback}
       {!data && !failure && <p>Загружаем статистику…</p>}
       {data && page === 0 && <>
+        <details className="panel"><summary>Журнал действий · Обработано событий {data.eventCount}</summary>
+          {data.audit?.map((row,i)=><p key={i}>{date(row.created)} · {row.action} · {row.target} · {row.actor}</p>)}
+        </details>
         <div className="metrics">{[
           ['Пользователи', data.usersCount, 'Всего аккаунтов', 1],
           ['Объявления', data.listings, 'Активных · ' + data.active + ' · Броней · ' + (data.holds ?? 0), 2],

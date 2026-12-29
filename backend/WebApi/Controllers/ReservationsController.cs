@@ -15,6 +15,12 @@ public class ReservationValidator : AbstractValidator<int>
 [Route("api/v1/reservations/{id:int}")]
 public class ReservationsController(ReservationService service) : ControllerBase
 {
+    [HttpPost("{requestId:int}/approve")]
+    public Task<ApiResponse<object>> Approve(int id, int requestId, CancellationToken ct) => service.State(id, "approve", ct, requestId);
+
+    [HttpPost("{requestId:int}/reject")]
+    public Task<ApiResponse<object>> Reject(int id, int requestId, CancellationToken ct) => service.State(id, "reject", ct, requestId);
+
     [HttpGet, HttpPost, HttpDelete]
     public Task<ApiResponse<object>> State(int id, CancellationToken ct)
     {

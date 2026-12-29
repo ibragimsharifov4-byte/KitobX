@@ -18,7 +18,18 @@ jobs:
       - run: dotnet build backend/KitobX.slnx -c Release --no-restore
       - run: dotnet test backend/Application/Tests/Unit -c Release --no-build
       - run: dotnet test backend/Application/Tests/Integration -c Release --no-build
-      - run: npm ci && npm run build
+      - run: npm ci && npm run lint && npm test && npm run build
         working-directory: frontend
-      - run: docker build backend
-      - run: docker build frontend
+      - name: Build and test isolated stack
+        env:
+          KITOBX_TEST_URL: http://127.0.0.1:3001
+        run: |
+          export POSTGRES_PASSWORD=$(openssl rand -hex 20)
+          export RABBIT_PASSWORD=$(openssl rand -hex 20)
+          export JWT_KEY=$(openssl rand -hex 32)
+          export ADMIN_PASSWORD=Aa1!$(openssl rand -hex 18)
+          docker compose config --quiet
+          docker compose up -d --build --wait
+          cd frontend
+          npx playwright install --with-deps chromium
+          npm run e2e

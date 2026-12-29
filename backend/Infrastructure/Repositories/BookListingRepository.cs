@@ -48,6 +48,7 @@ public class BookListingRepository(KitobXDbContext db, CurrentUser user) : IBook
     {
         var query = Query(filter);
         var me = user.Id;
+        if (filter.Sort == "following") query = query.Where(x => x.Status == ListingStatus.Active && db.SavedSearches.Any(a => a.UserId == me && a.SellerId == x.UserId));
         var seen = db.BookViews.Where(v => v.UserId == me);
         if (filter.Sort == "history") query = query.Where(x => me != "" && seen.Any(v => v.BookId == x.BookId));
         if (filter.Sort == "personal")
@@ -115,6 +116,14 @@ public class BookListingRepository(KitobXDbContext db, CurrentUser user) : IBook
         var title = await db.Books.Where(b => b.Id == entity.BookId).Select(b => b.Title).SingleAsync();
         var readers = await db.Wishes.Where(w => w.UserId != entity.UserId && title.ToLower().Contains(w.Title.ToLower()))
             .Select(w => w.UserId).Distinct().ToListAsync();
+        var book = await db.Books.Where(b => b.Id == entity.BookId).Select(b => new { b.AuthorName, b.Isbn }).SingleAsync();
+        var text = $"{title} {book.AuthorName} {book.Isbn}".ToLower();
+        var subscribers = await db.SavedSearches.Where(x => !x.Paused && x.UserId != entity.UserId &&
+            (x.SellerId == entity.UserId || (x.SellerId == null && text.Contains(x.Term.ToLower()) &&
+            (x.City == "" || x.City == entity.City) && (x.MaxPrice == null || entity.Price <= x.MaxPrice))))
+            .Select(x => x.UserId).Distinct().ToListAsync();
+        foreach (var reader in subscribers.Except(readers))
+            db.Notifications.Add(new Notification { UserId = reader, Text = $"По подписке · {title} · {entity.City}" });
         foreach (var reader in readers)
             db.Notifications.Add(new Notification { UserId = reader, Text = $"Книга из списка желаний в продаже или обмене · {title} · {entity.City}" });
         db.BookListings.Add(entity);
@@ -132,6 +141,9 @@ public class BookListingRepository(KitobXDbContext db, CurrentUser user) : IBook
         if (await db.Reservations.AnyAsync(x => x.ListingId == entity.Id && x.ClosedAt == null && x.ExpiresAt > DateTime.UtcNow)) return false;
         if (entity.Status is not (ListingStatus.Active or ListingStatus.Reserved or ListingStatus.Closed) ||
             await db.Handovers.AnyAsync(h => h.ListingId == entity.Id)) return false;
+        var old = await db.BookListings.Where(x => x.Id == entity.Id).Select(x => x.Price).SingleAsync();
+        if (old != entity.Price)
+            db.PriceChanges.Add(new PriceChange { ListingId = entity.Id, OldPrice = old, NewPrice = entity.Price });
         db.BookListings.Update(entity);
         db.Entry(entity).Property(x => x.BookId).IsModified = false;
         db.Entry(entity).Property(x => x.CreatedAt).IsModified = false;

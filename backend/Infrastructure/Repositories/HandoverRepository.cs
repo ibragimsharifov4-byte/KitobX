@@ -97,6 +97,10 @@ public class HandoverRepository(KitobXDbContext db, CurrentUser user, IOutputCac
                     .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, x => x.RequesterId == item.OwnerId
                         ? ExchangeStatus.Completed : ExchangeStatus.Rejected));
             }
+            await db.Reservations.Where(r => r.ListingId == listing && r.BuyerId == item.ReaderId && r.Reason == "handover")
+                .ExecuteUpdateAsync(u => u.SetProperty(r => r.Reason, "completed"));
+            await db.PriceOffers.Where(o => o.ListingId == listing && o.Status == "Pending")
+                .ExecuteUpdateAsync(u => u.SetProperty(o => o.Status, "Closed"));
             item.ConfirmedAt = DateTime.UtcNow;
             ad.Status = item.Kind == ListingType.Exchange ? ListingStatus.Exchanged :
                 item.Kind == ListingType.Free ? ListingStatus.Gifted : ListingStatus.Sold;
@@ -113,6 +117,8 @@ public class HandoverRepository(KitobXDbContext db, CurrentUser user, IOutputCac
         else
         {
             if (ad?.Status == ListingStatus.Reserved) ad.Status = item.PreviousStatus;
+            await db.Reservations.Where(r => r.ListingId == listing && r.Reason == "handover")
+                .ExecuteUpdateAsync(u => u.SetProperty(r => r.Reason, "cancelled"));
             db.Handovers.Remove(item);
         }
         db.Notifications.Add(new Notification {

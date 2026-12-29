@@ -6,6 +6,10 @@ namespace Infrastructure.Data;
 
 public class KitobXDbContext(DbContextOptions<KitobXDbContext> options) : IdentityDbContext<AppUser>(options)
 {
+    public DbSet<PriceChange> PriceChanges => Set<PriceChange>();
+    public DbSet<PriceOffer> PriceOffers => Set<PriceOffer>();
+    public DbSet<SavedSearch> SavedSearches => Set<SavedSearch>();
+    public DbSet<ExchangeVote> ExchangeVotes => Set<ExchangeVote>();
     public DbSet<Reservation> Reservations => Set<Reservation>();
     public DbSet<SiteVisit> SiteVisits { get; set; }
     public DbSet<Handover> Handovers { get; set; }
@@ -15,6 +19,10 @@ public class KitobXDbContext(DbContextOptions<KitobXDbContext> options) : Identi
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        builder.Entity<PriceChange>().HasIndex(x => new { x.ListingId, x.ChangedAt });
+        builder.Entity<PriceOffer>().HasIndex(x => new { x.ListingId, x.BuyerId, x.Status });
+        builder.Entity<SavedSearch>().HasIndex(x => new { x.UserId, x.SellerId }).IsUnique();
+        builder.Entity<ExchangeVote>().HasIndex(x => new { x.Cycle, x.UserId }).IsUnique();
         builder.ApplyConfigurationsFromAssembly(typeof(KitobXDbContext).Assembly);
         builder.Entity<SiteVisit>().HasKey(x => new { x.Day, x.Visitor });
         builder.Entity<Handover>().HasIndex(x => x.ListingId).IsUnique();

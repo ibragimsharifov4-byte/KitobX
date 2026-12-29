@@ -13,8 +13,7 @@ public class MessageRepository(KitobXDbContext db, CurrentUser user) : IMessageR
     private IQueryable<Message> Query(MessageFilter filter)
     {
         var me = user.Id;
-        var admin = user.IsAdmin;
-        var query = db.Messages.AsNoTracking().Where(x => admin || db.ConversationParticipants.Any(p => p.ConversationId == x.ConversationId && p.UserId == me));
+        var query = db.Messages.AsNoTracking().Where(x => db.ConversationParticipants.Any(p => p.ConversationId == x.ConversationId && p.UserId == me));
         if (filter.ConversationId != null) query = query.Where(x => x.ConversationId == filter.ConversationId);
         if (filter.SenderId != null) query = query.Where(x => x.SenderId == filter.SenderId);
         if (!string.IsNullOrWhiteSpace(filter.Text)) query = query.Where(x => EF.Functions.ILike(x.Text, $"%{filter.Text}%"));
@@ -45,15 +44,14 @@ public class MessageRepository(KitobXDbContext db, CurrentUser user) : IMessageR
     public Task<Message?> GetByIdAsync(int id)
     {
         var me = user.Id;
-        var admin = user.IsAdmin;
-        return db.Messages.AsNoTracking().Where(x => admin || db.ConversationParticipants.Any(p => p.ConversationId == x.ConversationId && p.UserId == me)).FirstOrDefaultAsync(x => x.Id == id);
+        return db.Messages.AsNoTracking().Where(x => db.ConversationParticipants.Any(p => p.ConversationId == x.ConversationId && p.UserId == me)).FirstOrDefaultAsync(x => x.Id == id);
     }
 
     public async Task<Message?> AddAsync(Message entity)
     {
         var me = user.Id;
-        if (!user.IsAdmin || entity.SenderId == "") entity.SenderId = user.Id;
-        if (!user.IsAdmin && !(await db.ConversationParticipants.AnyAsync(p => p.ConversationId == entity.ConversationId && p.UserId == me))) return null;
+        entity.SenderId = user.Id;
+        if (!(await db.ConversationParticipants.AnyAsync(p => p.ConversationId == entity.ConversationId && p.UserId == me))) return null;
         if (entity.Type != Domain.Enums.MessageType.Text || string.IsNullOrWhiteSpace(entity.Text)) return null;
         entity.IsRead = false;
         db.Messages.Add(entity);
@@ -64,9 +62,8 @@ public class MessageRepository(KitobXDbContext db, CurrentUser user) : IMessageR
     public async Task<bool> UpdateAsync(Message entity)
     {
         var me = user.Id;
-        var admin = user.IsAdmin;
-        if (!await db.Messages.Where(x => admin || x.SenderId == me).AnyAsync(x => x.Id == entity.Id)) return false;
-        if (entity.Type != Domain.Enums.MessageType.Text || !await db.Messages.AnyAsync(x => x.Id == entity.Id && x.Type == Domain.Enums.MessageType.Text)) return false;
+        if (!await db.Messages.Where(x => x.SenderId == me && db.ConversationParticipants.Any(p => p.ConversationId == x.ConversationId && p.UserId == me)).AnyAsync(x => x.Id == entity.Id)) return false;
+        if (string.IsNullOrWhiteSpace(entity.Text) || entity.Type != Domain.Enums.MessageType.Text || !await db.Messages.AnyAsync(x => x.Id == entity.Id && x.Type == Domain.Enums.MessageType.Text)) return false;
         db.Messages.Update(entity);
         db.Entry(entity).Property(x => x.IsRead).IsModified = false;
         db.Entry(entity).Property(x => x.CreatedAt).IsModified = false;
@@ -79,7 +76,6 @@ public class MessageRepository(KitobXDbContext db, CurrentUser user) : IMessageR
     public async Task<bool> DeleteAsync(int id)
     {
         var me = user.Id;
-        var admin = user.IsAdmin;
-        return await db.Messages.Where(x => admin || x.SenderId == me).Where(x => x.Id == id).ExecuteDeleteAsync() > 0;
+        return await db.Messages.Where(x => x.SenderId == me && db.ConversationParticipants.Any(p => p.ConversationId == x.ConversationId && p.UserId == me)).Where(x => x.Id == id).ExecuteDeleteAsync() > 0;
     }
 }

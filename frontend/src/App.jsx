@@ -1,3 +1,6 @@
+import { HubConnectionBuilder, HttpTransportType } from '@microsoft/signalr'
+import { isbn } from './isbn.js'
+import Market, { Suggestions } from './Market.jsx'
 import { X as CloseIcon } from 'lucide-react'
 import '@fontsource-variable/inter/wght.css'
 import { MapPin, Tag, Repeat } from 'lucide-react'
@@ -9,7 +12,7 @@ import { Account, statuses } from './Community.jsx'
 import { Photos, BookFields } from './BookFields.jsx'
 import Settings, { toast } from './Settings.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api, session, pages } from './api.js'
+import { api, session, pages, authHeaders } from './api.js'
 import { Chat, ChatList, userId } from './Chat.jsx'
 import Notifications from './Notifications.jsx'
 import AdView from './AdView.jsx'
@@ -231,8 +234,17 @@ export default function App() {
     if (!token) return
     reload()
     refresh()
-    const timer = setInterval(refresh, 10000)
-    return () => clearInterval(timer)
+    const hub = new HubConnectionBuilder().withUrl('/api/live', {
+      transport:HttpTransportType.LongPolling, headers:authHeaders(token)
+    }).withAutomaticReconnect().build()
+    let pending
+    const update=()=>{clearTimeout(pending);pending=setTimeout(refresh,250)}
+    hub.on('activity',update)
+    hub.on('changed',update)
+    hub.onreconnected(update)
+    hub.start().catch(()=>{})
+    const timer = setInterval(refresh, 15000)
+    return () => {clearInterval(timer);clearTimeout(pending);hub.stop()}
   }, [token])
   useEffect(() => {
     let timer
@@ -367,7 +379,7 @@ export default function App() {
       city:data.city.trim(), district:data.district.trim(), phone:data.hide ? '' : data.phone.trim(), whatsApp:data.hide ? '' : data.whatsApp.trim() }
     for (const [key,value] of Object.entries(listing)) if (value !== '') form.append('listing.' + key,value)
     if (!data.bookId) {
-      const book = { title:data.title.trim(), authorName:data.author, language:data.language, description:data.description,
+      const book = { title:data.title.trim(), isbn:isbn(data.isbn || ''), authorName:data.author, language:data.language, description:data.description,
         year:data.year || 0, categoryId:data.categoryId, genreId:data.genreId }
       for (const [key,value] of Object.entries(book)) if (value !== '') form.append('book.' + key,value)
     }
@@ -407,6 +419,7 @@ export default function App() {
         <button onClick={() => account(1)}><Icon path="M5 19V5q0-2 2-2h12v18H7a2 2 0 0 1 0-4h12 M9 3v14" />{t("Мои книги")}</button>
         <button onClick={() => account(2)}><Icon path="M12 21L3 12C-2 5 7 0 12 6C17 0 26 5 21 12Z" />{t("Избранное")}</button>
         <button onClick={() => account(3)}><Icon path="M6 3h12v18l-6-5-6 5z" />{t("Хочу прочитать")}</button>
+        <button onClick={() => setModal(token ? 'market' : 'login')}><Icon path="M3 5h18v15H3z M7 2v6 M17 2v6 M3 10h18" />{t("Сделки и подписки")}</button>
         <button onClick={() => account(4)}><Icon path="M3 7h18l-4-4 M21 17H3l4 4" />{t("Передачи")}</button>
         <hr />
         <button onClick={() => { if (token) refresh(); setModal(token ? 'chats' : 'login') }}><Icon path="M3 4h18v13H9l-6 4z M7 9h10 M7 13h6" />{t("Чаты")}</button>
@@ -441,7 +454,7 @@ export default function App() {
       <section className="listings-section" id="listings">
         <div className="section-heading"><div><div className="eyebrow">{t("ОБЪЯВЛЕНИЯ СООБЩЕСТВА")}</div><h2>{t("Книги ищут новых хозяев")}</h2><p>{t("Посмотри, чем готовы поделиться читатели.")}</p></div><button className="button button-primary" onClick={() => setModal(token ? 'add' : 'login')}>{t("＋ Разместить книгу")}</button></div>
         <div className="search-panel">
-          <label className="search-field"><span></span><input aria-label={t("Поиск книги")} placeholder={t("Название книги или автор…")} value={filter.Title} onChange={updateFilter(setFilter, 'Title')} /></label>
+          <label className="search-field"><span></span><Suggestions q={filter.Title}/><input list="titles" aria-label={t("Поиск книги")} placeholder={t("Название книги или автор…")} value={filter.Title} onChange={updateFilter(setFilter, 'Title')} /></label>
           <label className="select-field"><span>{t("Категория")}</span><select aria-label={t("Категория")} value={filter.CategoryId} onChange={updateFilter(setFilter, 'CategoryId')}><option value="">{t("Все категории")}</option>{categories.map(category => <option key={category.id} value={category.id}>{t(category.name)}</option>)}</select></label>
         </div>
         {categories.length > 0 && <div className="category-chips" aria-label={t("Популярные категории")}>
@@ -459,9 +472,10 @@ export default function App() {
             <select value={more.condition || ''} onChange={updateFilter(setMore,'condition')}><option value="">{t("Все состояния")}</option>{conditions.map((c,i) => <option key={c} value={i}>{c}</option>)}</select>
             <select value={more.language || ''} onChange={updateFilter(setMore,'language')}><option value="">{t("Все языки")}</option>{languages.filter(Boolean).map(l => <option key={l} value={l}>{t(l)}</option>)}</select>
             <select aria-label={t("Жанр")} value={more.genre || ''} onChange={updateFilter(setMore,'genre')}><option value="">{t("Все жанры")}</option>{genres.map(g => <option key={g.id} value={g.id}>{t(g.name)}</option>)}</select>
+            {token && more.sort==='history' && <button type="button" onClick={async()=>{try{await api('market/history',null,'DELETE');await loadAds()}catch(e){toast(e.message)}}}>{t('Очистить историю')}</button>}
             <select aria-label={t("Сортировка")} value={more.sort || 'date'} onChange={updateFilter(setMore,'sort')}>
               <option value="date">{t("Сначала новые")}</option><option value="low">{t("Сначала дешевле")}</option>
-              <option value="high">{t("Сначала дороже")}</option>{token && <><option value="personal">{t("Для меня")}</option><option value="history">{t("История просмотров")}</option></>}<option value="popular">{t("По популярности")}</option>
+              <option value="high">{t("Сначала дороже")}</option>{token && <><option value="following">{t("Мои подписки")}</option><option value="personal">{t("Для меня")}</option><option value="history">{t("История просмотров")}</option></>}<option value="popular">{t("По популярности")}</option>
             </select>
             <input placeholder={t("Район")} value={more.district || ''} onChange={updateFilter(setMore,'district')}/>
             <button onClick={() => { setMore({}); setFilter({ Title:'', CategoryId:'' }); setAdFilter({ City:'', Type:'' }) }}>{t("Сбросить фильтры")}</button>
@@ -565,6 +579,7 @@ export default function App() {
       <button onClick={() => setModal(token ? 'chats' : 'login')}>{t("Чаты")}</button><button onClick={() => account()}>{t("Профиль")}</button>
     </nav>
     {selectedAd && <Modal full wide onClose={close}><AdView key={selectedAd.id} ad={selectedAd} favorite={me?.favorites.find(f => f.bookListingId === selectedAd.id)} refresh={reload} photos={selectedAd.photos || []} photo={photoOf(selectedAd)} priceText={priceText} conditions={conditions} listingTypes={listingTypes} token={token} onLogin={() => setModal('login')} onChat={openChat} onChanged={deleted => { loadAds(); if (deleted) close() }} /></Modal>}
+    {modal === 'market' && <Modal full onClose={close}><Market fields={fields} refresh={refresh}/></Modal>}
     {modal === 'chats' && <Modal full onClose={close}><ChatList refresh={refresh} chats={activity?.error ? false : activity?.chats} onOpen={c => setModal({ kind: 'chat', id: c.id, title: c.title })} /></Modal>}
     {modal?.kind === 'chat' && <Modal full onClose={close}><Chat key={modal.id} refresh={refresh} onBack={() => { refresh(); setModal('chats') }} info={activity?.chats?.find(c => c.id === modal.id)} ads={listings} reload={() => Promise.all([loadAds(),reload(),refresh()])} id={modal.id} title={modal.title} /></Modal>}
     </div>

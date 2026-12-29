@@ -181,6 +181,11 @@ public class CommunityRepository(KitobXDbContext db, CurrentUser user, IOutputCa
         return ApiResponse<object>.Ok(new {
             users, reports, daily, today,
             FilteredCount = userPage?.TotalRecords, UsersCount = await db.Users.CountAsync(ct), UserPages = userPage?.TotalPages, ReportPages = reportPage?.TotalPages,
+            Audit = await db.Database.SqlQueryRaw<AuditRow>("""
+                SELECT actor AS "Actor",action AS "Action",target AS "Target",created AS "Created"
+                FROM market_audit ORDER BY id DESC LIMIT 30
+                """).ToListAsync(ct),
+            EventCount = await db.Database.SqlQueryRaw<long>("""SELECT count(*) AS "Value" FROM marketplace_events WHERE handled IS NOT NULL""").SingleAsync(ct),
             Holds = await db.Reservations.CountAsync(x => x.ClosedAt == null && x.ExpiresAt > DateTime.UtcNow, ct),
             PendingReports = await db.Reports.CountAsync(r => (int)r.Status == 0, ct),
             FirstDay = await db.SiteVisits.MinAsync(v => (DateOnly?)v.Day),
@@ -192,6 +197,11 @@ public class CommunityRepository(KitobXDbContext db, CurrentUser user, IOutputCa
             Exchanges = await confirmed.CountAsync(x => x.Kind == ListingType.Exchange)
         });
     }
+
+    public record AuditRow(string Actor, string Action, string Target, DateTime Created);
+
+    private Task<int> Audit(string action, string target) => db.Database.ExecuteSqlInterpolatedAsync(
+        $"INSERT INTO market_audit(actor,action,target) VALUES ({user.Id},{action},{target})");
 
     public async Task<ApiResponse<bool>> Warn(string id, WarningDto data)
     {
@@ -212,18 +222,40 @@ public class CommunityRepository(KitobXDbContext db, CurrentUser user, IOutputCa
             return ApiResponse<bool>.Fail(403, "Нельзя изменить доступ администратора");
         var person = await db.Users.SingleOrDefaultAsync(x => x.Id == id);
         if (person == null) return ApiResponse<bool>.NotFound();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await Audit(locked ? "Блокировка" : "Разблокировка", id);
         person.LockoutEnd = locked ? DateTimeOffset.UtcNow.AddYears(1) : null;
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
         return ApiResponse<bool>.Ok(true);
     }
 
-    public async Task<ApiResponse<bool>> Resolve(int id) =>
-        ApiResponse<bool>.Ok(await db.Reports.Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, ModerationStatus.Reviewed)) == 1);
+    public async Task<ApiResponse<bool>> Resolve(int id)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync();
+        var report = await db.Reports.SingleOrDefaultAsync(x => x.Id == id);
+        if (report == null) return ApiResponse<bool>.NotFound();
+        if (report.Status == ModerationStatus.Reviewed) return ApiResponse<bool>.Ok(true);
+        report.Status = ModerationStatus.Reviewed;
+        db.Notifications.Add(new Notification { UserId = report.ReporterId, Text = $"Жалоба рассмотрена · №{id}" });
+        await Audit("Рассмотрение жалобы", id.ToString());
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return ApiResponse<bool>.Ok(true);
+    }
 
     public async Task<ApiResponse<bool>> Close(int id)
     {
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(21,{id})");
         if (await db.Handovers.AnyAsync(x => x.ListingId == id)) return ApiResponse<bool>.Fail(409, "Есть запись о передаче");
-        await db.BookListings.Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, ListingStatus.Closed));
+        var count = await db.BookListings.Where(x => x.Id == id && x.Status <= ListingStatus.Reserved)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, ListingStatus.Closed));
+        if (count == 0) return ApiResponse<bool>.Fail(409, "Книга недоступна");
+        await db.Reservations.Where(r => r.ListingId == id && r.ClosedAt == null)
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.ClosedAt, DateTime.UtcNow).SetProperty(r => r.Reason, "cancelled"));
+        await Audit("Снятие объявления", id.ToString());
+        await tx.CommitAsync();
         await cache.EvictByTagAsync("BookListing", default);
         return ApiResponse<bool>.Ok(true);
     }

@@ -1,3 +1,4 @@
+import { ChatOffers } from './Market.jsx'
 import { HubConnectionBuilder, HttpTransportType } from '@microsoft/signalr'
 import { session as currentSession, authHeaders as liveHeaders } from './api.js'
 import { ArrowLeft, Check, CheckCheck, Paperclip, Send, MessageCircle, BookOpen, ChevronDown } from 'lucide-react'
@@ -85,6 +86,25 @@ function ChatPhoto({ id }) {
 }
 
 export function Chat({ onBack, refresh, id, title, info, ads, reload }) {
+  const [editing,edit]=useState(null)
+  const [search,find]=useState('')
+  const [hits,show]=useState([])
+  useEffect(()=>{
+    if(!search.trim()){show([]);return}
+    const req=new AbortController()
+    const timer=setTimeout(()=>api('messages/page?conversationId='+id+'&text='+encodeURIComponent(search.trim()),null,'GET',req.signal)
+      .then(page=>show(page.items)).catch(e=>{if(!req.signal.aborted)toast(e.message)}),300)
+    return ()=>{clearTimeout(timer);req.abort()}
+  },[id,search])
+  function revise(key,value){
+    const patch=items=>value===null?items.filter(m=>m.id!==key):items.map(m=>m.id===key?{...m,text:value}:m)
+    setMessages(patch)
+    show(patch)
+  }
+  async function remove(key){
+    if(!confirm(t('Удалить сообщение?')))return
+    try{await api('messages/'+key,null,'DELETE');revise(key,null)}catch(e){toast(e.message)}
+  }
   const [messages, setMessages] = useState([])
   const [items, setItems] = useState([])
   const [text, setText] = useState('')
@@ -149,6 +169,7 @@ export function Chat({ onBack, refresh, id, title, info, ads, reload }) {
     }).withAutomaticReconnect().build()
     live.current = hub
     let reset
+    hub.on('revision',(chat,key,value)=>{if(+chat===+id)revise(key,value)})
     hub.on('changed', key => { if (+key === +id) load() })
     hub.on('typing', key => {
       if (+key !== +id) return
@@ -183,7 +204,12 @@ export function Chat({ onBack, refresh, id, title, info, ads, reload }) {
         form.append('file', file)
         await api('bookimages/chat/' + id, form)
       } else {
-        await api('messages', { conversationId: id, text: text.trim(), type: 0, isRead: false })
+        const body={conversationId:id,text:text.trim(),type:0,isRead:false}
+        if(editing){
+          await api('messages/'+editing,body,'PUT')
+          revise(editing,body.text)
+          edit(null)
+        }else await api('messages',body)
         setText('')
       }
       await load()
@@ -201,7 +227,12 @@ export function Chat({ onBack, refresh, id, title, info, ads, reload }) {
         {peer?.personId && <ChevronDown size={17}/>}
       </button>
     </header>
+    <details className="chat-search"><summary>{t('Поиск в чате')}</summary>
+      <input type="search" value={search} onChange={e=>find(e.target.value)} aria-label={t('Поиск в чате')}/>
+      {hits.map(m=><div key={m.id}>{dateLabel(m.createdAt)} · {m.text}</div>)}
+    </details>
     {profile && peer?.personId && <section className="peer-profile"><Reader key={peer.personId} id={peer.personId}/></section>}
+    {peer?.personId && <ChatOffers key={peer.personId} person={peer.personId}/>}
     <Handovers chat={id} items={items} ads={ads} reload={() => Promise.all([loadDeals(), reload()])}/>
     {error && <p role="alert">{error}</p>}
     <div className="chat" ref={box} onScroll={e => { if (older.current && e.currentTarget.scrollTop < 50) load(true) }}>
@@ -212,6 +243,11 @@ export function Chat({ onBack, refresh, id, title, info, ads, reload }) {
           {(!i || day(messages[i-1].createdAt) !== day(m.createdAt)) && <div className="chat-day">{dateLabel(m.createdAt)}</div>}
           <p className={mine ? 'mine' : ''}>
             {m.type === 1 ? <ChatPhoto id={m.id}/> : m.text}
+            {m.type===0 && <small className="chat-actions">
+              <button onClick={()=>{edit(null);setText('› '+m.text.slice(0,140)+'\n')}}>{t('Ответить')}</button>
+              {mine && <><button onClick={()=>{edit(m.id);setText(m.text)}}>{t('Изменить')}</button>
+              <button onClick={()=>remove(m.id)}>{t('Удалить')}</button></>}
+            </small>}
             <small>{clock(m.createdAt)}{mine && (m.isRead || m.id <= info?.lastReadId ? <CheckCheck aria-label={t("· Прочитано")}/> : <Check aria-label={t("· Отправлено")}/>)}</small>
           </p>
         </div>
@@ -221,9 +257,10 @@ export function Chat({ onBack, refresh, id, title, info, ads, reload }) {
       <button type="button" aria-label={t("Фото")} disabled={busy} onClick={() => fileInput.current.click()}><Paperclip /></button>
       <input hidden ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
         onChange={e => { if(e.target.files[0]) send(e.target.files[0]); e.target.value = '' }}/>
+      {editing && <button type="button" onClick={()=>{edit(null);setText('')}}>{t('Отмена')}</button>}
       {typing && <small>{t("печатает…")}</small>}
       <input value={text} maxLength={4000} disabled={busy} onChange={e => { setText(e.target.value); live.current?.send("Typing", +id).catch(() => {}) }} placeholder={t("Сообщение…")} />
-      <button type="submit" aria-label={t("Отправить")} disabled={busy || !text.trim()}><Send /></button>
+      <button type="submit" aria-label={t("Отправить")} disabled={busy || !text.trim()}>{editing?t('Сохранить правку'):<Send />}</button>
     </form>
   </>
 }

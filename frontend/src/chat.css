@@ -49,3 +49,9 @@ dialog.screen:has(.inbox,.chat-head) {
   .screen .composer { gap:4px }
   .screen .chat p { max-width:90% }
 }
+
+.chat-search { max-height: 25vh; overflow:auto; padding:8px; overflow-wrap:anywhere }
+.chat-search summary { cursor:pointer; font-size:14px }
+.chat-search input { width:100%; padding:10px; border:1px solid var(--line); background:transparent; border-radius:12px }
+.chat p .chat-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:6px }
+.chat-actions button { font-size:12px; color:inherit; padding:4px 0 }

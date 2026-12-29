@@ -4,17 +4,26 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "test": "node --test tests/isbn.test.js",
+    "lint": "eslint src",
+    "e2e": "playwright test tests/market.spec.js"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
     "@microsoft/signalr": "^10.0.11",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "@tesseract.js-data/rus": "^1.0.0",
     "lucide-react": "^0.468.0",
     "react": "18.3.1",
-    "react-dom": "18.3.1"
+    "react-dom": "18.3.1",
+    "tesseract.js": "^6.0.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@vitejs/plugin-react": "4.3.4",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react": "^7.37.5",
     "vite": "5.4.11"
   }
 }

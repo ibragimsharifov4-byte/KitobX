@@ -1,9 +1,11 @@
+using Microsoft.AspNetCore.SignalR;
+using WebApi.Hubs;
 using Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using RabbitMQ.Client;
 using System.Text;
 
-public class EventWorker(IServiceScopeFactory scopes, IConfiguration config, ILogger<EventWorker> log) : BackgroundService
+public class EventWorker(IServiceScopeFactory scopes, IConfiguration config, IHubContext<ChatHub> hub, ILogger<EventWorker> log) : BackgroundService
 {
     public volatile bool Connected;
     const string Queue = "marketplace";
@@ -40,7 +42,14 @@ public class EventWorker(IServiceScopeFactory scopes, IConfiguration config, ILo
                     {
                         var msg = await channel.BasicGetAsync(Queue, false, ct);
                         if (msg == null) break;
-                        await Handle(db, long.Parse(Encoding.UTF8.GetString(msg.Body.Span)), ct);
+                        var eventId = long.Parse(Encoding.UTF8.GetString(msg.Body.Span));
+                        await Handle(db, eventId, ct);
+                        var recipient = await db.Database.SqlQuery<string>($"""
+                            SELECT n."UserId" AS "Value" FROM marketplace_events e
+                            JOIN "Notifications" n ON n."Id"=e.resource
+                            WHERE e.id={eventId} AND e.kind='NotificationCreated'
+                            """).SingleOrDefaultAsync(ct);
+                        if (recipient != null) await hub.Clients.User(recipient).SendAsync("activity", ct);
                         await channel.BasicAckAsync(msg.DeliveryTag, false, ct);
                     }
                     await Task.Delay(1500, ct);

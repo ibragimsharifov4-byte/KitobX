@@ -4,7 +4,7 @@ KitobX is a multilingual marketplace for buying, selling, gifting and exchanging
 
 ## Features and business rules
 
-The catalog supports filters, typo-tolerant search, favorites, viewing history and personalized ranking. Reservations expire after 30 minutes. Sellers arrange transfers in private chats. See [business rules](docs/BUSINESS_RULES.md) and [current scope](PROGRESS.md).
+The catalog supports filters, typo-tolerant search, favorites, viewing history and personalized ranking. An initial reservation request holds a book for 30 minutes. Seller approval starts a 24-hour reservation. Sellers arrange transfers in private chats. See [business rules](docs/BUSINESS_RULES.md) and [current scope](PROGRESS.md).
 
 ## Technology stack and project structure
 
@@ -43,6 +43,8 @@ Install .NET SDK 10 and Node.js 22. Start Docker for Testcontainers. Run from th
     dotnet test backend/KitobX.slnx -c Release --no-build
     cd frontend
     npm ci
+    npm run lint
+    npm test
     npm run build
 
 See [local setup in Russian](docs/LOCAL_RU.md), [learning guide](docs/LEARNING_GUIDE_RU.md), [Linux deployment](docs/DEPLOYMENT.md) and [changelog](docs/CHANGELOG.md).
@@ -50,3 +52,35 @@ See [local setup in Russian](docs/LOCAL_RU.md), [learning guide](docs/LEARNING_G
 ## Future improvements
 
 Follow [PROGRESS.md](PROGRESS.md) for remaining hardening and deployment verification.
+
+## Marketplace workspace
+
+Open **Сделки и подписки** to manage incoming requests, price negotiations, saved searches, exchange votes and seller statistics. The listing page includes price history and seller follows. Optional ISBN and Russian/English cover reading are available in the new-book form. Review suggested text before publishing. Metadata lookup uses local catalog records.
+
+### Architecture
+
+```mermaid
+flowchart LR
+  React --> Nginx --> WebApi
+  WebApi --> Application --> Domain
+  WebApi --> Infrastructure --> PostgreSQL
+  Infrastructure --> Quartz
+  WebApi --> Redis
+  PostgreSQL --> Outbox --> RabbitMQ --> Worker --> SignalR --> React
+```
+
+### Database relationships
+
+```mermaid
+erDiagram
+    Books ||--o{ BookListings : lists
+    BookListings ||--o{ Reservations : holds
+    BookListings ||--o{ PriceChanges : records
+    BookListings ||--o{ PriceOffers : negotiates
+    Users ||--o{ SavedSearches : saves
+    Users ||--o{ ExchangeVotes : votes
+    BookListings ||--o| Handovers : transfers
+    Handovers ||--o{ Feedbacks : receives
+```
+
+Some relationships above are logical identifiers. Existing databases need a backup and manual migration through MarketAudit before starting this branch. [Testing](docs/TESTING.md) and [implementation status](IMPLEMENTATION_PROGRESS.md) describe verification and limitations.

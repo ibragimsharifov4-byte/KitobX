@@ -8,7 +8,7 @@ namespace Infrastructure.Services;
 
 public class ReservationService(KitobXDbContext db, CurrentUser user)
 {
-    public async Task<ApiResponse<object>> State(int id, string action, CancellationToken ct)
+    public async Task<ApiResponse<object>> State(int id, string action, CancellationToken ct, int? requestId = null)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(21, {id})", ct);
@@ -24,6 +24,24 @@ public class ReservationService(KitobXDbContext db, CurrentUser user)
                 await open.ExecuteUpdateAsync(s => s.SetProperty(x => x.ClosedAt, now).SetProperty(x => x.Reason, "expired"), ct);
             item = null;
         }
+        if (action is "approve" or "reject")
+        {
+            if (ad.UserId != user.Id) return ApiResponse<object>.Fail(403, "Нет доступа");
+            if (item == null || item.Id != requestId || item.ApprovedAt != null || ad.Status != ListingStatus.Active)
+                return ApiResponse<object>.Fail(409, "Заявка недоступна");
+            db.Notifications.Add(new Notification { UserId = item.BuyerId, Text = (action == "approve" ? "Бронь подтверждена на 24 часа" : "Бронь отклонена") + $" · №{id}" });
+            if (action == "approve")
+            {
+                item.ApprovedAt = now;
+                item.ExpiresAt = now.AddDays(1);
+            }
+            else
+            {
+                item.ClosedAt = now;
+                item.Reason = "rejected";
+                item = null;
+            }
+        }
         if (action == "reserve")
         {
             if (ad.UserId == user.Id) return ApiResponse<object>.Fail(403, "Это твоё объявление");
@@ -33,6 +51,7 @@ public class ReservationService(KitobXDbContext db, CurrentUser user)
             {
                 item = new Reservation { ListingId = id, BuyerId = user.Id, CreatedAt = now, ExpiresAt = now.AddMinutes(30) };
                 db.Reservations.Add(item);
+                db.Notifications.Add(new Notification { UserId = ad.UserId, Text = $"Новая заявка на бронь · №{id}" });
             }
         }
         if (action == "cancel" && item != null)
@@ -40,11 +59,12 @@ public class ReservationService(KitobXDbContext db, CurrentUser user)
             if (item.BuyerId != user.Id) return ApiResponse<object>.Fail(403, "Нет доступа");
             item.ClosedAt = now;
             item.Reason = "cancelled";
+            db.Notifications.Add(new Notification { UserId = ad.UserId, Text = $"Бронь отменена · №{id}" });
             item = null;
         }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return ApiResponse<object>.Ok(new { mine = item?.BuyerId == user.Id, expiresAt = item?.ExpiresAt });
+        return ApiResponse<object>.Ok(new { approved = item?.ApprovedAt != null, mine = item?.BuyerId == user.Id, expiresAt = item?.ExpiresAt });
     }
 }
 
@@ -56,7 +76,11 @@ public class ExpireReservations(KitobXDbContext db) : Quartz.IJob
         await db.Promotions.Where(x => x.Status == PromotionStatus.Active &&
             x.CreatedAt.AddDays(x.PromotionPlan.DurationDays) <= now)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, PromotionStatus.Expired), context.CancellationToken);
-        await db.Reservations.Where(x => x.ClosedAt == null && x.ExpiresAt <= now)
-            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ClosedAt, now).SetProperty(x => x.Reason, "expired"), context.CancellationToken);
+        await db.Database.ExecuteSqlRawAsync("""
+            WITH expired AS (UPDATE "Reservations" SET "ClosedAt"=now(), "Reason"='expired'
+              WHERE "ClosedAt" IS NULL AND "ExpiresAt"<=now() RETURNING "BuyerId","ListingId")
+            INSERT INTO "Notifications" ("UserId","Text","CreatedAt","Type","IsRead")
+            SELECT "BuyerId",'Бронь истекла · №'||"ListingId",now(),0,false FROM expired
+            """, context.CancellationToken);
     }
 }

@@ -17,3 +17,5 @@ Reservation listing IDs are logical references so history survives removal. Back
     dotnet ef database update --project Infrastructure --startup-project WebApi
 
 Never roll back the new migration without exporting reservation and event history.
+
+MarketplaceTools adds ApprovedAt, PriceChanges, PriceOffers, SavedSearches and ExchangeVotes. ActivityEvents adds outbox triggers. MarketAudit records selected administrative changes and corrects the listing-insert trigger. Apply in sequence with EF Core. Existing unapproved holds retain their original deadlines.

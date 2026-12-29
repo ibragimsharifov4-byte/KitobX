@@ -1,5 +1,74 @@
 # KitobX — история изменений
 
+## После 85359f0 · бронирование, подписки и обмен
+
+- Добавлены подтверждение брони продавцом на 24 часа, отклонение, история, уведомления, переговоры о цене, встречные предложения и история цен. Исправлено закрытие активной брони при снятии объявления администратором.
+- В интерфейсе появились раздел сделок, подписки на продавца и поисковые условия, лента подписок, очистка просмотров, подсказки, голосование за обмен 2–4 участников, статистика и CSV. Обработка обложки выполняется в браузере. ISBN остаётся необязательным.
+- В чате добавлены поиск, цитирование, изменение и удаление своих сообщений. Проверка участника теперь обязательна также для администратора. Добавлены SignalR-события, удаление уведомлений, восстановление объявлений и журнал отдельных административных действий. Исправлены дубли ключей переводов.
+- Добавлены PriceOffer, PriceChange, SavedSearch, ExchangeVote и Reservation.ApprovedAt. Новые миграции 20261229121722_MarketplaceTools, 20261229124500_ActivityEvents, 20261229130000_MarketAudit. Существующие миграции не менялись.
+- Добавлены tesseract.js, языковые данные rus и eng, @playwright/test, eslint и eslint-plugin-react. Настроены локальная выдача OCR-ресурсов, проверки и CI. Нет новых обязательных переменных окружения.
+- Release собран без ошибок и предупреждений. Прошли 203 модульных, 33 интеграционных теста (PostgreSQL Testcontainers), 4 проверки ISBN, ESLint, Vite и 2 сценария Playwright в Chrome. Конкурентный тест показал 1 успешную бронь и 99 конфликтов. Проверены обе конфигурации Compose. Стандартная сборка Docker остановлена после сетевых ошибок Microsoft Registry и NuGet. Отдельный стек с локальными результатами publish и Vite на прежних образах запущен, readiness 200, оба сценария браузера повторно прошли через Nginx.
+- Ограничения и частичные реализации перечислены в [IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md). Маршруты описаны в [docs/API.md](docs/API.md). Рабочая база не мигрировалась.
+
+<details>
+<summary>Файлы обновления</summary>
+
+- .github/workflows/ci.yml
+- CHANGE_REPORT.md
+- IMPLEMENTATION_PROGRESS.md
+- README.md
+- backend/Application/DTOs/Books/BookListingDtos.cs
+- backend/Application/DTOs/MarketInputs.cs
+- backend/Application/Tests/Integration/ApiTests.cs
+- backend/Application/Tests/Unit/CycleTests.cs
+- backend/Domain/Entities/Sales/Marketplace.cs
+- backend/Domain/Entities/Sales/Reservation.cs
+- backend/Infrastructure/Data/KitobXDbContext.cs
+- backend/Infrastructure/Data/Migrations/20261229121722_MarketplaceTools.Designer.cs
+- backend/Infrastructure/Data/Migrations/20261229121722_MarketplaceTools.cs
+- backend/Infrastructure/Data/Migrations/20261229124500_ActivityEvents.cs
+- backend/Infrastructure/Data/Migrations/20261229130000_MarketAudit.cs
+- backend/Infrastructure/Data/Migrations/KitobXDbContextModelSnapshot.cs
+- backend/Infrastructure/DependencyInjection.cs
+- backend/Infrastructure/Repositories/BookListingRepository.cs
+- backend/Infrastructure/Repositories/CommunityRepository.cs
+- backend/Infrastructure/Repositories/HandoverRepository.cs
+- backend/Infrastructure/Repositories/MessageRepository.cs
+- backend/Infrastructure/Services/DiscoveryService.cs
+- backend/Infrastructure/Services/MarketService.cs
+- backend/Infrastructure/Services/ReservationService.cs
+- backend/WebApi/Controllers/MarketController.cs
+- backend/WebApi/Controllers/MessagesController.cs
+- backend/WebApi/Controllers/ReservationsController.cs
+- backend/WebApi/Messaging/EventWorker.cs
+- backend/WebApi/Program.cs
+- docs/API.md
+- docs/ARCHITECTURE.md
+- docs/BUSINESS_RULES.md
+- docs/CHANGELOG.md
+- docs/DATABASE.md
+- docs/DEPLOYMENT.md
+- docs/TESTING.md
+- frontend/eslint.config.js
+- frontend/package-lock.json
+- frontend/package.json
+- frontend/src/AdView.jsx
+- frontend/src/Admin.jsx
+- frontend/src/App.jsx
+- frontend/src/BookFields.jsx
+- frontend/src/Chat.jsx
+- frontend/src/Market.jsx
+- frontend/src/Notifications.jsx
+- frontend/src/chat.css
+- frontend/src/isbn.js
+- frontend/src/languages.js
+- frontend/src/market.css
+- frontend/tests/isbn.test.js
+- frontend/tests/market.spec.js
+- frontend/vite.config.js
+
+</details>
+
 ## KitobX 2.0 · feature/kitobx-2.0 · после e96da96
 
 - В backend/Domain и Infrastructure добавлены бронь на 30 минут, защита от одновременного бронирования, закрытие просроченных броней и продвижений через Quartz. Миграция 20261222175915_Reservations добавляет историю, индексы pg_trgm и таблицу событий. API останавливается при незавершённых миграциях.

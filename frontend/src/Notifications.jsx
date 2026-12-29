@@ -73,7 +73,7 @@ export default function Notifications({ open, onOpen, onChat, Modal, onClose, ac
       {notices.length > 0 && <details open={notices.some(n => !n.isRead)}>
         <summary>{t("События ·")} {notices.filter(n => !n.isRead).length}</summary>
         <button className="text-link" onClick={seen}>{t("Отметить прочитанными")}</button>
-        {notices.map(n => <p className="event" key={n.id}>{!n.isRead && '● '}{n.text} <small>{new Date(n.createdAt).toLocaleString()}</small></p>)}
+        {notices.map(n => <p className="event" key={n.id}>{!n.isRead && '● '}{t(n.text)} <button aria-label={t("Удалить")} onClick={()=>api('notifications/'+n.id,null,'DELETE').then(refresh).catch(e=>setError(e.message))}>{t("Удалить")}</button> <small>{new Date(n.createdAt).toLocaleString()}</small></p>)}
       </details>}
       <p>{t("Предложения обмена")}</p>
       {error && <p role="alert">{error} <button onClick={load}>{t("Повторить")}</button></p>}

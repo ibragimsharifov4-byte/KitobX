@@ -42,8 +42,30 @@ public class MessagesController(IMessageService service, Infrastructure.Data.Kit
 
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("messages")]
     [HttpPut("{id:int}")]
-    public Task<ApiResponse<bool>> Update(int id, CreateMessageDto dto) => service.UpdateAsync(id, dto);
+    public async Task<ApiResponse<bool>> Update(int id, CreateMessageDto dto)
+    {
+        var result = await service.UpdateAsync(id, dto);
+        if (result.StatusCode < 300)
+        {
+            var message = await service.GetByIdAsync(id);
+            if (message.Data != null) await Notify(message.Data.ConversationId, id, message.Data.Text);
+        }
+        return result;
+    }
 
     [HttpDelete("{id:int}")]
-    public Task<ApiResponse<bool>> Delete(int id) => service.DeleteAsync(id);
+    public async Task<ApiResponse<bool>> Delete(int id)
+    {
+        var message = await service.GetByIdAsync(id);
+        var result = await service.DeleteAsync(id);
+        if (result.StatusCode < 300 && message.Data != null) await Notify(message.Data.ConversationId, id, null);
+        return result;
+    }
+
+    private async Task Notify(int chat, int id, string? text)
+    {
+        var users = await db.ConversationParticipants.Where(p => p.ConversationId == chat)
+            .Select(p => p.UserId).ToListAsync(HttpContext.RequestAborted);
+        await hub.Clients.Users(users).SendAsync("revision", chat, id, text);
+    }
 }

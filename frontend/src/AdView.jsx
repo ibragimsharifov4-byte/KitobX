@@ -1,3 +1,4 @@
+import { ListingTools } from './Market.jsx'
 import { X as CloseIcon } from 'lucide-react'
 import { exchangeComment } from './Notifications.jsx'
 import { Heart, MapPin, Clock3, Eye, Share2, Bookmark, ChevronLeft, ChevronRight, Expand, MessageCircle, Repeat, Phone, Flag } from 'lucide-react'
@@ -226,6 +227,7 @@ export default function AdView({ ad, photos, favorite, refresh, photo, priceText
       </>}
     </aside>
     <section className="ad-description">
+      <ListingTools key={ad.id} ad={info} mine={mine} token={token}/>
       <div className="detail-facts"><span>{t("Предложение")} <strong>{listingTypes[info.type]}</strong></span><span>{t("Состояние")} <strong>{conditions[info.condition]}</strong></span></div>
       <h3>{t("Описание")}</h3>
       <p>{ad.note || t("Свяжись с владельцем, чтобы уточнить подробности.")}</p>
@@ -254,6 +256,6 @@ function Reservation({ id }) {
     finally { setBusy(false) }
   }
   return <button className="button" disabled={busy || (!!seconds && !hold.mine)} onClick={change}>
-    {seconds ? t(hold.mine ? 'Отменить бронь' : 'Забронировано') + ' · ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : t('Забронировать')}
+    {seconds ? (hold.mine ? t(hold.approved?'Подтверждено':'Ожидает ответа')+' · '+t('Отменить бронь') : t('Забронировано')) + ' · ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : t('Забронировать')}
   </button>
 }
