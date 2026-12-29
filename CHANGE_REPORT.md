@@ -273,3 +273,11 @@
 - backend/WebApi/Middlewares/ResponseFilter.cs
 - backend/WebApi/Properties/launchSettings.json
 - docker-compose.production.yml
+
+## Подготовка Render и Supabase
+
+- Dockerfile, .dockerignore, .github/workflows/ci.yml — единый образ, запуск от app, проверка сборки в CI.
+- WebApi/Program.cs, Services/PostgresKeyRing.cs — PORT, HTTPS, единый домен, защищённые ключи, проверка адреса PostgreSQL.
+- Infrastructure/DependencyInjection.cs, Services/FileStorage.cs, Services/MediaService.cs, WebApi/Controllers/BookImagesController.cs — закрытый Storage, локальные файлы, напоминания при запуске.
+- README.md, DEPLOYMENT.md, .env.example — инструкция и шаблон настроек.
+- Проверены сборки WebApi Release и Vite, 203 unit-теста, 33 интеграционных теста. Docker и облачный запуск ещё проверяются.

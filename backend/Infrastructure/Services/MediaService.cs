@@ -9,7 +9,7 @@ using SkiaSharp;
 namespace Infrastructure.Services;
 
 public class MediaService(IBookImageService service, IBookService books, IBookListingService listings,
-    IOutputCacheStore cache, KitobXDbContext db, CurrentUser user) : IMediaService
+    IOutputCacheStore cache, KitobXDbContext db, CurrentUser user, IFileStorageService storage) : IMediaService
 {
     public static async Task<string?> Extension(Stream file)
     {
@@ -41,16 +41,16 @@ public class MediaService(IBookImageService service, IBookService books, IBookLi
             await db.BookImages.CountAsync(x => x.BookListingId == bookListingId) >= 5)
             return ApiResponse<int>.Fail(400, "До пяти фото своего объявления");
         var name = $"{Guid.NewGuid()}{ext}";
-        var path = Path.Combine("wwwroot", "uploads", name);
+        var path = "uploads/" + name;
         try
         {
-            await using (var stream = File.Create(path)) await file.CopyToAsync(stream);
+            await storage.Save(path, file);
             var response = await service.CreateAsync(new CreateBookImageDto { BookListingId = bookListingId, Url = "/uploads/" + name });
-            if (response.StatusCode >= 400) { File.Delete(path); return response; }
+            if (response.StatusCode >= 400) { await storage.Delete(path); return response; }
             await tx.CommitAsync();
             return response;
         }
-        catch { File.Delete(path); throw; }
+        catch { await storage.Delete(path); throw; }
     }
 
     public async Task<ApiResponse<string>> Avatar(Stream file)
@@ -58,13 +58,12 @@ public class MediaService(IBookImageService service, IBookService books, IBookLi
         var ext = await Extension(file);
         if (ext == null) return ApiResponse<string>.Fail(400, "Выбери JPG, PNG или WEBP до 6 МБ");
         var name = $"{Guid.NewGuid()}{ext}";
-        var path = Path.Combine("wwwroot", "uploads", name);
+        var path = "uploads/" + name;
         try
         {
-            await using var stream = File.Create(path);
-            await file.CopyToAsync(stream);
+            await storage.Save(path, file);
         }
-        catch { File.Delete(path); throw; }
+        catch { await storage.Delete(path); throw; }
         return ApiResponse<string>.Ok("/uploads/" + name);
     }
 
@@ -75,16 +74,14 @@ public class MediaService(IBookImageService service, IBookService books, IBookLi
         if (!await db.ConversationParticipants.AnyAsync(x => x.UserId == user.Id && x.ConversationId == id))
             return ApiResponse<bool>.Fail(403, "Нет доступа");
         var name = $"{Guid.NewGuid()}{ext}";
-        var folder = Path.Combine("chat-photos");
-        Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, name);
+        var path = "chat-photos/" + name;
         try
         {
-            await using (var stream = File.Create(path)) await file.CopyToAsync(stream);
+            await storage.Save(path, file);
             db.Messages.Add(new Domain.Entities.Message { SenderId = user.Id, ConversationId = id, Type = Domain.Enums.MessageType.Image, Text = name });
             await db.SaveChangesAsync();
         }
-        catch { File.Delete(path); throw; }
+        catch { await storage.Delete(path); throw; }
         return ApiResponse<bool>.Ok(true);
     }
 
@@ -94,9 +91,7 @@ public class MediaService(IBookImageService service, IBookService books, IBookLi
             db.ConversationParticipants.Any(p => p.UserId == user.Id && p.ConversationId == m.ConversationId));
         if (msg == null || !Guid.TryParseExact(Path.GetFileNameWithoutExtension(msg.Text), "D", out _) ||
             Path.GetExtension(msg.Text) is not (".jpg" or ".png" or ".webp")) return null;
-        var file = Path.Combine(Directory.GetCurrentDirectory(), "chat-photos", Path.GetFileName(msg.Text));
-        if (!System.IO.File.Exists(file)) return null;
-        return file;
+        return "chat-photos/" + Path.GetFileName(msg.Text);
     }
 
     public async Task<ApiResponse<int>> Publish(CreateBookListingDto listing, CreateBookDto? book, string? cover, List<Stream> photos)
@@ -110,10 +105,9 @@ public class MediaService(IBookImageService service, IBookService books, IBookLi
             {
                 var ext = await Extension(photo);
                 if (ext == null) return ApiResponse<int>.Fail(400, "Выбери JPG, PNG или WEBP до 6 МБ");
-                var path = Path.Combine("wwwroot", "uploads", Guid.NewGuid() + ext);
+                var path = "uploads/" + Guid.NewGuid() + ext;
                 paths.Add(path);
-                await using var target = File.Create(path);
-                await photo.CopyToAsync(target);
+                await storage.Save(path, photo);
             }
             await using var tx = await db.Database.BeginTransactionAsync();
             if (listing.BookId == 0 && book != null)
@@ -139,6 +133,6 @@ public class MediaService(IBookImageService service, IBookService books, IBookLi
             foreach (var tag in new[] { "Book", "BookListing", "BookImage" }) await cache.EvictByTagAsync(tag, default);
             return result;
         }
-        finally { foreach (var path in paths) File.Delete(path); }
+        finally { foreach (var path in paths) await storage.Delete(path); }
     }
 }
