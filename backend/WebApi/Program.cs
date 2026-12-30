@@ -82,6 +82,8 @@ builder.Services.AddApiVersioning(options =>
     options.ReportApiVersions = true;
 }).AddMvc().AddApiExplorer();
 builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient("Brevo")
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<PasswordMail>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PasswordMail>());
 builder.Services.AddRateLimiter(options =>

@@ -40,9 +40,11 @@ public sealed class PasswordMail(IServiceScopeFactory scopes, IConfiguration con
 
     private readonly Channel<(string, bool)> queue = Channel.CreateBounded<(string, bool)>(100);
     private bool TestMode => env.IsDevelopment() && !string.IsNullOrWhiteSpace(config["Smtp:Pickup"]);
+    private bool BrevoReady => !string.IsNullOrWhiteSpace(config["Brevo:ApiKey"]) &&
+        MailAddress.TryCreate(config["Brevo:From"], out _);
     public bool Ready => Uri.TryCreate(config["ClientUrl"], UriKind.Absolute, out var url) &&
         (url.Scheme == "https" || (url.IsLoopback && url.Scheme == "http")) &&
-        (TestMode || (!string.IsNullOrWhiteSpace(config["Smtp:Host"]) &&
+        (TestMode || BrevoReady || (!string.IsNullOrWhiteSpace(config["Smtp:Host"]) &&
             (string.IsNullOrWhiteSpace(config["Smtp:User"]) || LocalPassword || !string.IsNullOrWhiteSpace(config["Smtp:Password"])) &&
             MailAddress.TryCreate(config["Smtp:From"], out _)));
 
@@ -63,11 +65,31 @@ public sealed class PasswordMail(IServiceScopeFactory scopes, IConfiguration con
                 var code = confirm ? await users.GenerateEmailConfirmationTokenAsync(user) : await users.GeneratePasswordResetTokenAsync(user);
                 var link = config["ClientUrl"]!.TrimEnd('/') + (confirm ? "/#confirm=" : "/#reset=") + Uri.EscapeDataString(user.Id)
                     + "&code=" + Uri.EscapeDataString(code);
-                using var mail = new MailMessage(TestMode ? "test@localhost.invalid" : config["Smtp:From"]!, user.Email)
+                var from = TestMode ? "test@localhost.invalid" : BrevoReady ? config["Brevo:From"] : config["Smtp:From"];
+                using var mail = new MailMessage(from!, user.Email)
                 {
                     Subject = confirm ? "KitobX · Подтверждение почты" : "KitobX · Восстановление пароля",
                     Body = confirm ? $"Подтвердить почту в KitobX\n{link}" : $"Чтобы установить новый пароль, открой ссылку в течение 30 минут.\n\n{link}\n\nЕсли ты не запрашивал смену пароля, просто проигнорируй это письмо."
                 };
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                timeout.CancelAfter(TimeSpan.FromSeconds(20));
+                if (!TestMode && BrevoReady)
+                {
+                    using var client = scope.ServiceProvider.GetRequiredService<IHttpClientFactory>().CreateClient("Brevo");
+                    using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.brevo.com/v3/smtp/email");
+                    request.Headers.Add("api-key", config["Brevo:ApiKey"]);
+                    request.Content = JsonContent.Create(new
+                    {
+                        sender = new { name = "KitobX", email = mail.From!.Address },
+                        to = new[] { new { email = user.Email } },
+                        subject = mail.Subject,
+                        textContent = mail.Body
+                    });
+                    using var response = await client.SendAsync(request, timeout.Token);
+                    response.EnsureSuccessStatusCode();
+                    cache.Set(key, true, TimeSpan.FromMinutes(1));
+                    continue;
+                }
                 using var smtp = new SmtpClient();
                 if (TestMode)
                 {
@@ -82,8 +104,6 @@ public sealed class PasswordMail(IServiceScopeFactory scopes, IConfiguration con
                     if (!string.IsNullOrWhiteSpace(config["Smtp:User"]))
                         smtp.Credentials = new NetworkCredential(config["Smtp:User"], LocalPassword ? protector.Unprotect(File.ReadAllText(PasswordFile)) : config["Smtp:Password"]);
                 }
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                timeout.CancelAfter(TimeSpan.FromSeconds(20));
                 await smtp.SendMailAsync(mail, timeout.Token);
                 cache.Set(key, true, TimeSpan.FromMinutes(1));
             }

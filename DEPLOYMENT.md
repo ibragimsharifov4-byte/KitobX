@@ -1,5 +1,9 @@
 # KitobX на Render Free
 
+Сайт https://kitobx-api.onrender.com и API https://kitobx-api.onrender.com/api/v1 используют общий домен. В Render выбран режим After CI Checks Pass.
+
+Для писем подтверждения и восстановления задайте в Render Environment одновременно Brevo__From (подтверждённый отправитель) и Brevo__ApiKey (секретный ключ). Проверяйте доставку в журнале Brevo. Ответ API приложения означает постановку в очередь. До подключения провайдера письма отключены. Локальный SMTP и тестовый каталог сохранены.
+
 Сервис kitobx-api собирается из корневого Dockerfile. React и API используют один HTTPS-домен. Локальный Docker Compose остаётся отдельным. Для проверки ветки используйте feature/production-deployment, после проверки и слияния PR переключите Branch на main и Auto Deploy на After CI Checks Pass. Health Check Path — /health/ready.
 
 В Render Environment задайте ASPNETCORE_ENVIRONMENT=Production, Jwt__Issuer, Jwt__Audience, Jwt__Key, Admin__Email, Admin__Password, KeyRingSecret, ConnectionStrings__Default, Supabase__Url, Supabase__Bucket, Supabase__ServiceRoleKey. Для ключей и пароля используйте независимые случайные значения. Render предоставляет PORT, RENDER и RENDER_EXTERNAL_HOSTNAME. Сохраните KeyRingSecret при переносе. Потеря секрета делает ключи Data Protection нечитаемыми.
