@@ -84,3 +84,7 @@ erDiagram
 ```
 
 Some relationships above are logical identifiers. Existing databases need a backup and manual migration through MarketAudit before starting this branch. [Testing](docs/TESTING.md) and [implementation status](IMPLEMENTATION_PROGRESS.md) describe verification and limitations.
+
+## Облачная сборка
+
+[Render и Supabase](DEPLOYMENT.md) — единый Docker-образ для React и ASP.NET Core.

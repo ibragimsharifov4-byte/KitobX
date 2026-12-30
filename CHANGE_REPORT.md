@@ -273,3 +273,28 @@
 - backend/WebApi/Middlewares/ResponseFilter.cs
 - backend/WebApi/Properties/launchSettings.json
 - docker-compose.production.yml
+
+## Подготовка Render и Supabase
+
+- Dockerfile, .dockerignore, .github/workflows/ci.yml — единый образ, запуск от app, проверка сборки в CI.
+- WebApi/Program.cs, Services/PostgresKeyRing.cs — PORT, HTTPS, единый домен, защищённые ключи, проверка адреса PostgreSQL.
+- Infrastructure/DependencyInjection.cs, Services/FileStorage.cs, Services/MediaService.cs, WebApi/Controllers/BookImagesController.cs — закрытый Storage, локальные файлы, напоминания при запуске.
+- README.md, DEPLOYMENT.md, .env.example — инструкция и шаблон настроек.
+- Проверены сборки WebApi Release и Vite, 203 unit-теста, 33 интеграционных теста. Docker и облачный запуск ещё проверяются.
+
+## TLS пула Supabase
+
+- Dockerfile, backend/WebApi/Program.cs, backend/WebApi/supabase-ca.crt — добавлен официальный открытый CA только для подключения Npgsql с VerifyFull. Проверены издатель и срок до 26 апреля 2031 года. Первый образ Render собрался, но первоначальный TLS handshake завершился ошибкой.
+
+## Проверка публичного сайта
+
+- Infrastructure/Services/FileStorage.cs — исправлен путь чтения закрытого объекта, оптимизация крупных JPEG без поворота. Автоматическое удаление старых файлов не включено.
+- До исправления проверены HTTP 200 на /health/ready, категории, регистрация, Secure HttpOnly cookies, профиль, создание и правка объявления, отказ другому пользователю, поиск, фильтры, пагинация, избранное, заявка, уведомление и обмен сообщениями. Чтение фото вернуло 404, нужна повторная проверка.
+
+## Итоги публикации и почтовый HTTP-клиент
+
+- После повторного деплоя обе ранее загруженные фотографии вернули HTTP 200 и image/png. После согласованной очистки тестовых аккаунтов, книг, сообщений и двух PNG поиск вернул ноль объявлений, обе ссылки на файлы вернули 404. Проверка готовности вернула 200. Выход без активного сеанса вернул 204 с истечением обеих cookie, профиль без авторизации вернул 401.
+- Проверены мобильное меню и ширина страницы при 375 px, обновление /listings. В публичной схеме PostgreSQL проверены 9 миграций EF, 51 таблица, 114 индексов, 50 внешних ключей. Запросы не нашли невалидных ограничений и индексов.
+- GitHub About содержит ссылку на сайт. Создан PR #1. Render настроен на After CI Checks Pass в feature/production-deployment до слияния с main.
+- backend/WebApi/Program.cs, backend/WebApi/Services/PasswordMail.cs, .env.example, DEPLOYMENT.md — добавлен опциональный HTTP-клиент Brevo. Без ключа и подтверждённого отправителя в облаке восстановление отключено. Реальная доставка не проверена.
+- После добавления Brevo прошли 203 unit-теста. Интеграционные тесты сначала не стартовали из-за выключенного Docker, после запуска Docker Desktop прошли все 33. Публичный /health/ready вернул 200.

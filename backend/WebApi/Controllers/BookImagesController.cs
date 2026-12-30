@@ -1,3 +1,4 @@
+using Infrastructure.Services;
 using Application.DTOs;
 using Application.Interfaces.Services;
 using Application.Responses;
@@ -12,7 +13,7 @@ namespace WebApi.Controllers;
 [Route("api/v1/[controller]")]
 [Route("api/[controller]")]
 [Authorize]
-public class BookImagesController(IBookImageService service, IOutputCacheStore cache, IMediaService media) : ControllerBase
+public class BookImagesController(IBookImageService service, IOutputCacheStore cache, IMediaService media, IFileStorageService storage) : ControllerBase
 {
     [AllowAnonymous]
     [HttpGet]
@@ -51,7 +52,9 @@ public class BookImagesController(IBookImageService service, IOutputCacheStore c
     {
         var file = await media.Show(id);
         if (file == null) return NotFound();
-        return PhysicalFile(file, Path.GetExtension(file) == ".jpg" ? "image/jpeg" : "image/" + Path.GetExtension(file)[1..]);
+        var bytes = await storage.Read(file);
+        Response.Headers.CacheControl = "private, no-store";
+        return bytes == null ? NotFound() : File(bytes, SupabaseStorageService.ContentType(file));
     }
 
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("uploads")]

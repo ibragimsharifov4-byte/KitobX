@@ -107,9 +107,11 @@ public static class DependencyInjection
             q.AddTrigger(t => t.ForJob("expiry").WithSimpleSchedule(s => s.WithIntervalInMinutes(1).RepeatForever()));
             var job = new JobKey("reminders");
             q.AddJob<ReminderJob>(o => o.WithIdentity(job));
+            if (config["RENDER"] == "true" && DateTime.UtcNow.AddHours(5).Hour >= 9)
+                q.AddTrigger(t => t.ForJob(job).WithIdentity("startup-reminders").StartNow());
             q.AddTrigger(t => t.ForJob(job).WithIdentity("daily-reminders")
                 .WithCronSchedule("0 0 9 * * ?", x => x.InTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Asia/Dushanbe"))
-                    .WithMisfireHandlingInstructionDoNothing()));
+                    .WithMisfireHandlingInstructionFireAndProceed()));
         });
         services.AddQuartzHostedService(o => o.WaitForJobsToComplete = true);
         return services;
